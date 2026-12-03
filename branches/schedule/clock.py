@@ -18,7 +18,7 @@ ADS: Dict[str, Any] = {
     "message_ids": [],
 }
 
-# Central episode library — Vault (-1003914231550) message_ids per show
+# Central episode library — Vault (-1003914231550) message_ids per show (18/18 linked)
 SHOW_EPISODES: Dict[str, List[int]] = {
     # Channel 1 — Toon Classic
     "Ben 10": [1869, 1870, 1871, 1872, 1873],
@@ -30,17 +30,17 @@ SHOW_EPISODES: Dict[str, List[int]] = {
     # Channel 2 — Toon Mix
     "Doraemon": [3382, 3383, 3384, 3385, 3500],
     "Shaun the Sheep": [2868, 2869, 2870, 2871, 2872],
-    "Pink Panther": [],
+    "Pink Panther": [4721, 4722, 4723],
     "Haddi Mera Buddy": [4394, 4395, 4396, 4397, 4398],
     "Monster Kid": [3818, 3819, 3820, 3821, 3822],
-    "Beyblade": [],
+    "Beyblade": [4724, 4725, 4726],
     # Channel 3 — Anime Retro
     "Shin-chan": [600, 2526, 2527, 2528, 2529, 2530],
     "Perman": [3154, 3155, 3156, 3157, 3158],
     "Ninja Hattori": [3154, 3155],
     "Luckyman": [3874, 3875, 3876, 3877, 3878],
     "Kiteretsu": [3684, 3685, 3697, 3703, 3742],
-    "Pokémon": [],
+    "Pokémon": [4727, 4728, 4729],
 }
 
 CHANNELS: Dict[int, Dict[str, Any]] = {
