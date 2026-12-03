@@ -1,0 +1,1 @@
+New-Item -ItemType Directory -Force -Path "D:\live tv\live planning file" | Out-Null; $keep = @(".git","main.py","branches","requirements.txt","Procfile","render.yaml",".env.example",".gitignore"); Get-ChildItem "D:\live tv\My--Live.tv" -Force | Where-Object { $keep -notcontains $_.Name } | Move-Item -Destination "D:\live tv\live planning file"
