@@ -30,7 +30,7 @@ SHOW_EPISODES: Dict[str, List[int]] = {
     # Channel 2 — Toon Mix
     "Doraemon": [3382, 3383, 3384, 3385, 3500],
     "Shaun the Sheep": [2868, 2869, 2870, 2871, 2872],
-    "Pink Panther": [4721, 4722, 4723],
+    "Pink Panther": list(range(4730, 4863)),
     "Haddi Mera Buddy": [4394, 4395, 4396, 4397, 4398],
     "Monster Kid": [3818, 3819, 3820, 3821, 3822],
     "Beyblade": [4724, 4725, 4726],

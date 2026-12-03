@@ -1,7 +1,7 @@
 """
 BRANCH: web
 Minimalist MyLiveTV Progressive Web App (PWA):
-Live video player, Install App button, and 3-channel switcher (Now & Next only).
+Live video player, Language & Subtitle selectors, Install App button, and 3-channel switcher (Now & Next only).
 """
 import struct
 import zlib
@@ -158,10 +158,35 @@ HTML_PAGE = """<!DOCTYPE html>
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 10px;
     }
+    .now-info { display: flex; flex-direction: column; gap: 2px; }
     .now-title { font-size: 1.05rem; font-weight: 700; }
     .next-title { font-size: 0.86rem; color: #94a3b8; }
+    .track-controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .track-btn {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .track-btn:hover { border-color: #38bdf8; color: #38bdf8; }
+    .track-msg {
+      display: none;
+      background: #1e293b;
+      color: #cbd5e1;
+      padding: 8px 14px;
+      font-size: 0.82rem;
+      border-top: 1px solid #334155;
+    }
     .channels {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -202,9 +227,16 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="player-wrap">
       <video id="tvPlayer" controls autoplay playsinline></video>
       <div class="now-bar">
-        <div class="now-title" id="nowTitle">Now: Loading...</div>
-        <div class="next-title" id="nextTitle">Next: —</div>
+        <div class="now-info">
+          <div class="now-title" id="nowTitle">Now: Loading...</div>
+          <div class="next-title" id="nextTitle">Next: —</div>
+        </div>
+        <div class="track-controls">
+          <button class="track-btn" id="langBtn">Audio: Default</button>
+          <button class="track-btn" id="subBtn">CC: Off</button>
+        </div>
       </div>
+      <div class="track-msg" id="trackMsg"></div>
     </div>
 
     <div class="channels" id="channelGrid"></div>
@@ -216,8 +248,13 @@ HTML_PAGE = """<!DOCTYPE html>
     let currentKey = "";
     let pendingSeek = 0;
     let deferredPrompt = null;
+    let activeAudioIdx = 0;
+    let activeSubIdx = -1;
 
     const player = document.getElementById('tvPlayer');
+    const langBtn = document.getElementById('langBtn');
+    const subBtn = document.getElementById('subBtn');
+    const trackMsg = document.getElementById('trackMsg');
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -246,7 +283,58 @@ HTML_PAGE = """<!DOCTYPE html>
       }
     });
 
+    function showTrackNote(msg) {
+      trackMsg.textContent = msg;
+      trackMsg.style.display = 'block';
+      clearTimeout(window._tNote);
+      window._tNote = setTimeout(() => { trackMsg.style.display = 'none'; }, 4000);
+    }
+
+    function resetTrackButtons() {
+      activeAudioIdx = 0;
+      activeSubIdx = -1;
+      langBtn.textContent = 'Audio: Default';
+      subBtn.textContent = 'CC: Off';
+    }
+
+    langBtn.addEventListener('click', () => {
+      const tracks = player.audioTracks;
+      if (!tracks || tracks.length <= 1) {
+        showTrackNote('Only 1 audio track exposed by browser for this video.');
+        return;
+      }
+      activeAudioIdx = (activeAudioIdx + 1) % tracks.length;
+      for (let i = 0; i < tracks.length; i++) {
+        tracks[i].enabled = (i === activeAudioIdx);
+      }
+      const label = tracks[activeAudioIdx].label || tracks[activeAudioIdx].language || `Track ${activeAudioIdx + 1}`;
+      langBtn.textContent = `Audio: ${label}`;
+      showTrackNote(`Switched audio to ${label}`);
+    });
+
+    subBtn.addEventListener('click', () => {
+      const tracks = player.textTracks;
+      if (!tracks || tracks.length === 0) {
+        showTrackNote('No subtitle tracks exposed by browser for this video.');
+        return;
+      }
+      activeSubIdx++;
+      if (activeSubIdx >= tracks.length) activeSubIdx = -1;
+      for (let i = 0; i < tracks.length; i++) {
+        tracks[i].mode = (i === activeSubIdx) ? 'showing' : 'disabled';
+      }
+      if (activeSubIdx === -1) {
+        subBtn.textContent = 'CC: Off';
+        showTrackNote('Subtitles turned off');
+      } else {
+        const label = tracks[activeSubIdx].label || tracks[activeSubIdx].language || `Sub ${activeSubIdx + 1}`;
+        subBtn.textContent = `CC: ${label}`;
+        showTrackNote(`Subtitles: ${label}`);
+      }
+    });
+
     player.addEventListener('loadedmetadata', () => {
+      resetTrackButtons();
       if (pendingSeek > 0 && isFinite(player.duration) && pendingSeek < player.duration) {
         player.currentTime = pendingSeek;
       }
