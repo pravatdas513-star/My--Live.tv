@@ -14,19 +14,22 @@ from branches.bots.pool import router as bots_router
 from branches.p2p.router import router as p2p_router
 from branches.stream.player import router as stream_router, shutdown_stream_clients
 from branches.web.app import router as web_router
+from branches.indexer.auto_sync import router as indexer_router, start_indexer, stop_indexer
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     task = asyncio.create_task(keep_alive_loop())
+    start_indexer()
     yield
+    await stop_indexer()
     task.cancel()
     await shutdown_stream_clients()
 
 
 app = FastAPI(
     title="ToonVault Live TV — Traffic Cop",
-    version="3.0.0",
+    version="3.1.0",
     lifespan=lifespan,
 )
 
@@ -45,6 +48,7 @@ app.include_router(schedule_router)
 app.include_router(bots_router)
 app.include_router(p2p_router)
 app.include_router(stream_router)
+app.include_router(indexer_router)
 
 
 if __name__ == "__main__":
