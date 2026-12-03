@@ -6,7 +6,6 @@ from fastapi import APIRouter
 router = APIRouter(tags=["health"])
 
 
-@router.get("/")
 @router.get("/health")
 async def health_check():
     return {"status": "ok", "service": "my-live-tv"}

@@ -12,6 +12,7 @@ from branches.health.keepalive import router as health_router, keep_alive_loop
 from branches.schedule.clock import router as schedule_router
 from branches.bots.pool import router as bots_router
 from branches.p2p.router import router as p2p_router
+from branches.web.app import router as web_router
 
 
 @asynccontextmanager
@@ -36,6 +37,7 @@ app.add_middleware(
 )
 
 # Connect branches to trunk
+app.include_router(web_router)
 app.include_router(health_router)
 app.include_router(schedule_router)
 app.include_router(bots_router)
