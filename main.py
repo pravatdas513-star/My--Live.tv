@@ -12,6 +12,7 @@ from branches.health.keepalive import router as health_router, keep_alive_loop
 from branches.schedule.clock import router as schedule_router
 from branches.bots.pool import router as bots_router
 from branches.p2p.router import router as p2p_router
+from branches.stream.player import router as stream_router, shutdown_stream_clients
 from branches.web.app import router as web_router
 
 
@@ -20,6 +21,7 @@ async def lifespan(app: FastAPI):
     task = asyncio.create_task(keep_alive_loop())
     yield
     task.cancel()
+    await shutdown_stream_clients()
 
 
 app = FastAPI(
@@ -42,6 +44,7 @@ app.include_router(health_router)
 app.include_router(schedule_router)
 app.include_router(bots_router)
 app.include_router(p2p_router)
+app.include_router(stream_router)
 
 
 if __name__ == "__main__":

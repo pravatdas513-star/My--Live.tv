@@ -18,28 +18,28 @@ ADS: Dict[str, Any] = {
     "message_ids": [],
 }
 
-# Central episode library — add Vault message_ids once per show
+# Central episode library — Vault (-1003914231550) message_ids per show
 SHOW_EPISODES: Dict[str, List[int]] = {
     # Channel 1 — Toon Classic
-    "Ben 10": [],
-    "Oggy and the Cockroaches": [],
-    "Tom and Jerry": [],
-    "Scooby-Doo": [],
-    "Zig & Sharko": [],
-    "Courage the Cowardly Dog": [],
+    "Ben 10": [1869, 1870, 1871, 1872, 1873],
+    "Oggy and the Cockroaches": [4136, 4137, 4138, 4139, 4140],
+    "Tom and Jerry": [3163, 3164, 3165, 3166, 3288],
+    "Scooby-Doo": [3785, 3786, 3787, 3788, 3789],
+    "Zig & Sharko": [3575, 3576, 3577, 3578, 3579],
+    "Courage the Cowardly Dog": [3344, 3345, 3346, 3347, 3769],
     # Channel 2 — Toon Mix
-    "Doraemon": [],
-    "Shaun the Sheep": [],
+    "Doraemon": [3382, 3383, 3384, 3385, 3500],
+    "Shaun the Sheep": [2868, 2869, 2870, 2871, 2872],
     "Pink Panther": [],
-    "Haddi Mera Buddy": [],
-    "Monster Kid": [],
+    "Haddi Mera Buddy": [4394, 4395, 4396, 4397, 4398],
+    "Monster Kid": [3818, 3819, 3820, 3821, 3822],
     "Beyblade": [],
     # Channel 3 — Anime Retro
-    "Shin-chan": [],
-    "Perman": [],
-    "Ninja Hattori": [],
-    "Luckyman": [],
-    "Kiteretsu": [],
+    "Shin-chan": [600, 2526, 2527, 2528, 2529, 2530],
+    "Perman": [3154, 3155, 3156, 3157, 3158],
+    "Ninja Hattori": [3154, 3155],
+    "Luckyman": [3874, 3875, 3876, 3877, 3878],
+    "Kiteretsu": [3684, 3685, 3697, 3703, 3742],
     "Pokémon": [],
 }
 
@@ -147,7 +147,6 @@ def get_live_state(channel_id: int) -> Dict[str, Any]:
     active_slot = slots[active_idx]
     next_slot = slots[(active_idx + 1) % len(slots)]
 
-    # Calculate exact live seek position inside the current 22-minute episode cycle
     slot_start_sec = _to_minutes(active_slot["start"]) * 60
     now_sec = current_min * 60 + now.second
     elapsed_in_slot = max(0, now_sec - slot_start_sec)

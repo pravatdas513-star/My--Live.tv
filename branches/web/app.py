@@ -1,7 +1,7 @@
 """
 BRANCH: web
-Serves the MyLiveTV Progressive Web App (PWA) with a built-in Install App button,
-live 3-channel switcher, and 24-hour IST TV Guide.
+Minimalist MyLiveTV Progressive Web App (PWA):
+Live video player, Install App button, and 3-channel switcher (Now & Next only).
 """
 import struct
 import zlib
@@ -14,17 +14,15 @@ router = APIRouter(tags=["web"])
 
 @lru_cache(maxsize=4)
 def _make_png_icon(size: int) -> bytes:
-    """Generate a solid branded PNG icon in memory (zero external deps) for PWA installability."""
-    bg = (15, 23, 42, 255)      # #0f172a
-    accent = (56, 189, 248, 255) # #38bdf8
+    bg = (15, 23, 42, 255)
+    accent = (56, 189, 248, 255)
     white = (248, 250, 252, 255)
 
     pad = size // 6
     rows = []
     for y in range(size):
-        row = bytearray([0])  # filter type 0
+        row = bytearray([0])
         for x in range(size):
-            # Simple TV frame + play triangle feel
             in_frame = pad <= x < size - pad and pad <= y < size - pad
             in_inner = (pad + size // 14) <= x < (size - pad - size // 14) and (pad + size // 14) <= y < (size - pad - size // 14)
             cx, cy = x - size // 2, y - size // 2
@@ -89,14 +87,10 @@ async def pwa_manifest():
 @router.get("/sw.js")
 async def service_worker():
     js = """
-const CACHE_NAME = 'mylivetv-v1';
-self.addEventListener('install', (e) => {
-  self.skipWaiting();
-});
-self.addEventListener('activate', (e) => {
-  e.waitUntil(clients.claim());
-});
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 self.addEventListener('fetch', (e) => {
+  if (e.request.url.includes('/api/stream/')) return;
   e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
 });
 """
@@ -109,7 +103,7 @@ HTML_PAGE = """<!DOCTYPE html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f172a" />
-  <title>MyLiveTV — Live Cartoon & Anime Channels</title>
+  <title>MyLiveTV</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/icon-192.png" />
   <style>
@@ -119,138 +113,111 @@ HTML_PAGE = """<!DOCTYPE html>
       background: #0b1120;
       color: #f8fafc;
       min-height: 100vh;
-      padding-bottom: 40px;
+      padding-bottom: 32px;
     }
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 14px 20px;
+      padding: 14px 18px;
       background: #0f172a;
       border-bottom: 1px solid #1e293b;
       position: sticky;
       top: 0;
       z-index: 20;
     }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand h1 { font-size: 1.2rem; font-weight: 700; color: #38bdf8; }
-    .clock { font-size: 0.85rem; color: #94a3b8; }
+    header h1 { font-size: 1.2rem; font-weight: 700; color: #38bdf8; }
     #installBtn {
       background: #38bdf8;
       color: #0b1120;
       border: none;
-      padding: 9px 16px;
+      padding: 8px 15px;
       border-radius: 8px;
       font-weight: 700;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       cursor: pointer;
-      transition: opacity 0.2s;
     }
-    #installBtn:hover { opacity: 0.9; }
-    .container { max-width: 960px; margin: 20px auto; padding: 0 16px; }
-    .screen {
-      background: linear-gradient(135deg, #1e293b, #0f172a);
-      border: 1px solid #334155;
-      border-radius: 14px;
-      padding: 28px 20px;
-      text-align: center;
-      margin-bottom: 20px;
+    .container { max-width: 900px; margin: 16px auto; padding: 0 14px; }
+    .player-wrap {
+      background: #000;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 16px;
     }
-    .live-badge {
-      display: inline-block;
-      background: #ef4444;
-      color: #fff;
-      font-size: 0.72rem;
-      font-weight: 700;
-      padding: 3px 9px;
-      border-radius: 999px;
-      letter-spacing: 0.5px;
-      margin-bottom: 10px;
+    video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      display: block;
+      background: #000;
     }
-    .screen h2 { font-size: 1.6rem; margin-bottom: 6px; }
-    .screen p { color: #cbd5e1; font-size: 0.95rem; margin-bottom: 6px; }
-    .screen .meta { font-size: 0.82rem; color: #94a3b8; margin-top: 10px; }
+    .now-bar {
+      background: #0f172a;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .now-title { font-size: 1.05rem; font-weight: 700; }
+    .next-title { font-size: 0.86rem; color: #94a3b8; }
     .channels {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 14px;
-      margin-bottom: 24px;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
     }
     .ch-card {
       background: #111827;
       border: 2px solid #1e293b;
       border-radius: 12px;
-      padding: 16px;
+      padding: 14px;
       cursor: pointer;
-      transition: border-color 0.2s, transform 0.15s;
+      transition: border-color 0.15s;
     }
-    .ch-card:hover { border-color: #38bdf8; transform: translateY(-2px); }
     .ch-card.active { border-color: #38bdf8; background: #172554; }
-    .ch-num { font-size: 0.75rem; color: #38bdf8; font-weight: 700; text-transform: uppercase; }
-    .ch-name { font-size: 1.1rem; font-weight: 700; margin: 4px 0 8px; }
-    .ch-show { font-size: 0.95rem; color: #f8fafc; font-weight: 600; }
-    .ch-slot { font-size: 0.8rem; color: #94a3b8; margin-top: 4px; }
-    .guide-box {
-      background: #0f172a;
-      border: 1px solid #1e293b;
-      border-radius: 12px;
-      padding: 16px;
-    }
-    .guide-box h3 { font-size: 1rem; margin-bottom: 12px; color: #38bdf8; }
-    .guide-list { display: grid; gap: 8px; max-height: 320px; overflow-y: auto; }
-    .guide-row {
-      display: flex;
-      justify-content: space-between;
-      padding: 8px 10px;
-      background: #111827;
-      border-radius: 8px;
-      font-size: 0.88rem;
-    }
-    .guide-time { color: #94a3b8; font-variant-numeric: tabular-nums; }
+    .ch-name { font-size: 1rem; font-weight: 700; color: #38bdf8; margin-bottom: 6px; }
+    .ch-now { font-size: 0.94rem; font-weight: 600; color: #f8fafc; }
+    .ch-next { font-size: 0.82rem; color: #94a3b8; margin-top: 4px; }
     .install-tip {
       display: none;
       background: #1e293b;
       border: 1px solid #38bdf8;
       border-radius: 10px;
-      padding: 12px 14px;
-      margin-bottom: 16px;
-      font-size: 0.88rem;
-      color: #e2e8f0;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 0.85rem;
     }
   </style>
 </head>
 <body>
   <header>
-    <div class="brand">
-      <h1>MyLiveTV</h1>
-      <span class="clock" id="istClock">Loading IST...</span>
-    </div>
+    <h1>MyLiveTV</h1>
     <button id="installBtn">Install App</button>
   </header>
 
   <div class="container">
     <div class="install-tip" id="installTip"></div>
 
-    <div class="screen" id="playerScreen">
-      <span class="live-badge">LIVE 24x7</span>
-      <h2 id="activeShow">Loading channel...</h2>
-      <p id="activeChannelName">—</p>
-      <div class="meta" id="activeMeta">Syncing with broadcast clock...</div>
+    <div class="player-wrap">
+      <video id="tvPlayer" controls autoplay playsinline></video>
+      <div class="now-bar">
+        <div class="now-title" id="nowTitle">Now: Loading...</div>
+        <div class="next-title" id="nextTitle">Next: —</div>
+      </div>
     </div>
 
     <div class="channels" id="channelGrid"></div>
-
-    <div class="guide-box">
-      <h3 id="guideTitle">24-Hour Schedule (IST)</h3>
-      <div class="guide-list" id="guideList">Loading guide...</div>
-    </div>
   </div>
 
   <script>
     let selectedCh = "1";
     let nowData = null;
-    let guideData = null;
+    let currentKey = "";
+    let pendingSeek = 0;
     let deferredPrompt = null;
+
+    const player = document.getElementById('tvPlayer');
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -259,7 +226,6 @@ HTML_PAGE = """<!DOCTYPE html>
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredPrompt = e;
-      document.getElementById('installBtn').textContent = 'Install App';
     });
 
     window.addEventListener('appinstalled', () => {
@@ -272,21 +238,38 @@ HTML_PAGE = """<!DOCTYPE html>
       const tip = document.getElementById('installTip');
       if (deferredPrompt) {
         deferredPrompt.prompt();
-        const choice = await deferredPrompt.userChoice;
-        if (choice.outcome === 'accepted') {
-          document.getElementById('installBtn').textContent = 'Installing...';
-        }
+        await deferredPrompt.userChoice;
         deferredPrompt = null;
       } else {
-        tip.textContent = 'If the install popup did not open automatically, tap your browser menu (⋮ or Share) and select "Install app" or "Add to Home screen".';
+        tip.textContent = 'Tap your browser menu (⋮ or Share) and select "Install app" or "Add to Home screen".';
         tip.style.display = 'block';
       }
     });
 
+    player.addEventListener('loadedmetadata', () => {
+      if (pendingSeek > 0 && isFinite(player.duration) && pendingSeek < player.duration) {
+        player.currentTime = pendingSeek;
+      }
+      player.play().catch(() => {});
+    });
+
+    function loadStream(cid, ch) {
+      const key = `${cid}:${ch.message_id || 'none'}`;
+      if (key === currentKey) return;
+      currentKey = key;
+
+      if (!ch.message_id) {
+        player.removeAttribute('src');
+        player.load();
+        return;
+      }
+      pendingSeek = ch.seek_seconds || 0;
+      player.src = `/api/stream/${cid}?m=${ch.message_id}`;
+      player.load();
+    }
+
     function render() {
       if (!nowData) return;
-      document.getElementById('istClock').textContent = nowData.ist_time;
-
       const grid = document.getElementById('channelGrid');
       grid.innerHTML = '';
 
@@ -294,49 +277,31 @@ HTML_PAGE = """<!DOCTYPE html>
         const card = document.createElement('div');
         card.className = 'ch-card' + (cid === selectedCh ? ' active' : '');
         card.innerHTML = `
-          <div class="ch-num">Channel ${cid}</div>
-          <div class="ch-name">${ch.channel_name}</div>
-          <div class="ch-show">Now: ${ch.show}</div>
-          <div class="ch-slot">${ch.slot_start} – ${ch.slot_end} IST • Next: ${ch.next_show}</div>
+          <div class="ch-name">CH ${cid} • ${ch.channel_name}</div>
+          <div class="ch-now">Now: ${ch.show}</div>
+          <div class="ch-next">Next: ${ch.next_show}</div>
         `;
-        card.onclick = () => { selectedCh = cid; render(); };
+        card.onclick = () => {
+          selectedCh = cid;
+          render();
+        };
         grid.appendChild(card);
       });
 
       const active = nowData.channels[selectedCh];
       if (active) {
-        document.getElementById('activeShow').textContent = active.show;
-        document.getElementById('activeChannelName').textContent = `Channel ${selectedCh} • ${active.channel_name}`;
-        const vidState = active.message_id ? `Vault Video #${active.message_id}` : 'Schedule live • Vault video links pending';
-        document.getElementById('activeMeta').textContent =
-          `${active.slot_start} – ${active.slot_end} IST | Up Next: ${active.next_show} | ${vidState}`;
-      }
-
-      if (guideData && guideData.channels[selectedCh]) {
-        const g = guideData.channels[selectedCh];
-        document.getElementById('guideTitle').textContent = `${g.name} — 24-Hour Guide (IST)`;
-        const list = document.getElementById('guideList');
-        list.innerHTML = g.slots.map(s => `
-          <div class="guide-row">
-            <span class="guide-time">${s.start} – ${s.end}</span>
-            <span>${s.show}</span>
-          </div>
-        `).join('');
+        document.getElementById('nowTitle').textContent = `Now: ${active.show}`;
+        document.getElementById('nextTitle').textContent = `Next: ${active.next_show}`;
+        loadStream(selectedCh, active);
       }
     }
 
     async function refresh() {
       try {
-        const [nRes, gRes] = await Promise.all([
-          fetch('/api/schedule/now'),
-          guideData ? Promise.resolve(null) : fetch('/api/schedule/guide')
-        ]);
-        nowData = await nRes.json();
-        if (gRes) guideData = await gRes.json();
+        const res = await fetch('/api/schedule/now');
+        nowData = await res.json();
         render();
-      } catch (err) {
-        document.getElementById('activeMeta').textContent = 'Reconnecting to server...';
-      }
+      } catch (e) {}
     }
 
     refresh();
