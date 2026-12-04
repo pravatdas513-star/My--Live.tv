@@ -41,6 +41,7 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
     @Volatile
     private var pendingSeekMs: Long = 0L
     private var errorListener: ((String) -> Unit)? = null
+    private var endReachedListener: (() -> Unit)? = null
 
     init {
         mediaPlayer.setEventListener { event ->
@@ -65,6 +66,11 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
                         }
                     }
                 }
+                MediaPlayer.Event.EndReached -> {
+                    mainHandler.post {
+                        endReachedListener?.invoke()
+                    }
+                }
                 MediaPlayer.Event.EncounteredError -> {
                     mainHandler.post {
                         errorListener?.invoke("VLC playback error")
@@ -76,6 +82,10 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
 
     fun setErrorListener(onError: (String) -> Unit) {
         errorListener = onError
+    }
+
+    fun setEndReachedListener(onEndReached: () -> Unit) {
+        endReachedListener = onEndReached
     }
 
     fun stopPlayback() {
