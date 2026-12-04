@@ -23,6 +23,7 @@ router = APIRouter(prefix="/api/indexer", tags=["indexer"])
 VAULT_ID = clock.VAULT_ID
 INDEX_TAG = "#VAULT_INDEX"
 DEBOUNCE_SECONDS = 15.0
+DEAD_MESSAGE_IDS = {4713}
 
 # Keyword patterns (lowercase) -> exact show name in clock.SHOW_EPISODES
 SHOW_KEYWORDS: Dict[str, List[str]] = {
@@ -115,7 +116,10 @@ def _merge_index(saved_map: dict) -> int:
         if show_name not in clock.SHOW_EPISODES or not isinstance(ids, list):
             continue
         existing = set(clock.SHOW_EPISODES[show_name])
-        new_ids = [int(i) for i in ids if isinstance(i, int) and i not in existing]
+        new_ids = [
+            int(i) for i in ids
+            if isinstance(i, int) and i not in existing and i not in DEAD_MESSAGE_IDS
+        ]
         if new_ids:
             clock.SHOW_EPISODES[show_name].extend(new_ids)
             clock.SHOW_EPISODES[show_name].sort()
@@ -213,7 +217,7 @@ async def _poll_loop() -> None:
                 show_name = _match_show(match_text)
                 msg_id = post.get("message_id")
 
-                if show_name and msg_id and msg_id not in clock.SHOW_EPISODES[show_name]:
+                if show_name and msg_id and msg_id not in DEAD_MESSAGE_IDS and msg_id not in clock.SHOW_EPISODES[show_name]:
                     clock.SHOW_EPISODES[show_name].append(msg_id)
                     clock.SHOW_EPISODES[show_name].sort()
                     dirty = True
