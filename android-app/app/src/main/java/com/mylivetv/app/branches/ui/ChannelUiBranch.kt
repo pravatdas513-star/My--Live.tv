@@ -4,8 +4,10 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -14,8 +16,18 @@ import com.mylivetv.app.branches.schedule.LiveChannel
 class ChannelUiBranch(
     private val context: Context,
     playerView: View,
-    private val onChannelSelected: (LiveChannel) -> Unit
+    private val onChannelClick: (LiveChannel) -> Unit
 ) {
+    private val density = context.resources.displayMetrics.density
+    private fun dp(value: Int): Int = (value * density).toInt()
+
+    private val nowText: TextView
+    private val nextText: TextView
+    private val statusText: TextView
+    private val channelListLayout: LinearLayout
+    private var selectedChannelId: Int = -1
+    private var currentChannels: List<LiveChannel> = emptyList()
+
     val rootView: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.parseColor("#0B1120"))
@@ -25,106 +37,124 @@ class ChannelUiBranch(
         )
     }
 
-    private val nowText: TextView
-    private val nextText: TextView
-    private val statusText: TextView
-    private val channelListContainer: LinearLayout
-    private var activeChannelId: String? = null
-
     init {
-        val density = context.resources.displayMetrics.density
-        val pad = (16 * density).toInt()
-        val playerHeight = (context.resources.displayMetrics.widthPixels * 9) / 16
-
         val header = TextView(context).apply {
             text = "MyLiveTV"
-            textSize = 20f
+            textSize = 22f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#38BDF8"))
-            setPadding(pad, (14 * density).toInt(), pad, (10 * density).toInt())
+            setPadding(dp(16), dp(14), dp(16), dp(10))
         }
         rootView.addView(header)
 
-        playerView.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            playerHeight
+        // Strict 16:9 pixel height so LibVLC cannot expand over the channel list
+        val screenWidth = context.resources.displayMetrics.widthPixels
+        val playerHeight = (screenWidth * 9) / 16
+        val playerContainer = FrameLayout(context).apply {
+            setBackgroundColor(Color.BLACK)
+            clipChildren = true
+            clipToPadding = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                playerHeight
+            )
+        }
+        (playerView.parent as? ViewGroup)?.removeView(playerView)
+        playerContainer.addView(
+            playerView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            )
         )
-        rootView.addView(playerView)
+        rootView.addView(playerContainer)
+
+        val infoBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+        }
 
         nowText = TextView(context).apply {
-            text = "Now: Loading schedule..."
-            textSize = 17f
+            text = "Now: Loading..."
+            textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding(pad, (12 * density).toInt(), pad, (2 * density).toInt())
         }
         nextText = TextView(context).apply {
-            text = "Next: —"
+            text = "Next: --"
             textSize = 14f
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(pad, 0, pad, (6 * density).toInt())
+            setPadding(0, dp(2), 0, dp(4))
         }
         statusText = TextView(context).apply {
-            text = "TDLib ready — waiting for stream wiring"
+            text = "Starting..."
             textSize = 12f
             setTextColor(Color.parseColor("#64748B"))
-            setPadding(pad, 0, pad, (12 * density).toInt())
         }
 
-        rootView.addView(nowText)
-        rootView.addView(nextText)
-        rootView.addView(statusText)
+        infoBox.addView(nowText)
+        infoBox.addView(nextText)
+        infoBox.addView(statusText)
+        rootView.addView(infoBox)
 
-        channelListContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, (4 * density).toInt(), pad, pad)
-        }
-
-        val scroll = ScrollView(context).apply {
+        val scrollView = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
                 1f
             )
-            addView(channelListContainer)
         }
-        rootView.addView(scroll)
+        channelListLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(16))
+        }
+        scrollView.addView(channelListLayout)
+        rootView.addView(scrollView)
     }
 
     fun setStatus(message: String) {
         statusText.text = message
     }
 
-    fun renderChannels(channels: List<LiveChannel>, selectedId: String? = null) {
-        activeChannelId = selectedId ?: channels.firstOrNull()?.id
-        channelListContainer.removeAllViews()
-        val density = context.resources.displayMetrics.density
+    fun renderChannels(channels: List<LiveChannel>, activeId: Int = selectedChannelId) {
+        currentChannels = channels
+        if (activeId != -1) {
+            selectedChannelId = activeId
+        } else if (selectedChannelId == -1 && channels.isNotEmpty()) {
+            selectedChannelId = channels.first().id
+        }
 
-        channels.forEach { ch ->
-            val isSelected = ch.id == activeChannelId
-            if (isSelected) {
-                nowText.text = "Now: ${ch.show}"
-                nextText.text = "Next: ${ch.nextShow}"
-            }
+        val active = channels.firstOrNull { it.id == selectedChannelId } ?: channels.firstOrNull()
+        if (active != null) {
+            nowText.text = "Now: ${active.show}"
+            nextText.text = "Next: ${active.nextShow}"
+        }
 
+        channelListLayout.removeAllViews()
+        for (ch in channels) {
+            val isSelected = ch.id == selectedChannelId
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                val bg = GradientDrawable().apply {
-                    cornerRadius = 12 * density
-                    setColor(Color.parseColor(if (isSelected) "#172554" else "#111827"))
-                    setStroke((if (isSelected) 2 else 1) * density.toInt(), Color.parseColor(if (isSelected) "#38BDF8" else "#1E293B"))
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (isSelected) Color.parseColor("#172554") else Color.parseColor("#111827"))
+                    setStroke(
+                        dp(1),
+                        if (isSelected) Color.parseColor("#38BDF8") else Color.parseColor("#1E293B")
+                    )
                 }
-                background = bg
-                setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    bottomMargin = (10 * density).toInt()
+                    bottomMargin = dp(10)
                 }
                 setOnClickListener {
-                    renderChannels(channels, ch.id)
-                    onChannelSelected(ch)
+                    selectedChannelId = ch.id
+                    renderChannels(currentChannels, ch.id)
+                    onChannelClick(ch)
                 }
             }
 
@@ -134,22 +164,24 @@ class ChannelUiBranch(
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#38BDF8"))
             }
-            val now = TextView(context).apply {
+            val show = TextView(context).apply {
                 text = "Now: ${ch.show}"
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
+                setPadding(0, dp(3), 0, 0)
             }
             val next = TextView(context).apply {
                 text = "Next: ${ch.nextShow}"
                 textSize = 13f
                 setTextColor(Color.parseColor("#94A3B8"))
+                setPadding(0, dp(2), 0, 0)
             }
 
             card.addView(title)
-            card.addView(now)
+            card.addView(show)
             card.addView(next)
-            channelListContainer.addView(card)
+            channelListLayout.addView(card)
         }
     }
 }

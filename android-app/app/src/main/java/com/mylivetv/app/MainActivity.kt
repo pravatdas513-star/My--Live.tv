@@ -18,6 +18,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var uiBranch: ChannelUiBranch
     private var playJob: Job? = null
     private var hasCreds: Boolean = false
+    private var lastFetchElapsedMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,40 +54,57 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val channels = scheduleBranch.fetchChannels()
+                lastFetchElapsedMs = System.currentTimeMillis()
                 uiBranch.renderChannels(channels)
-                channels.firstOrNull()?.let { onChannelTapped(it) }
+                channels.firstOrNull()?.let { onChannelTapped(it, alreadyFresh = true) }
             } catch (e: Exception) {
                 uiBranch.setStatus("Schedule load failed: ${e.message ?: "offline"}")
             }
         }
     }
 
-    private fun onChannelTapped(channel: LiveChannel) {
+    private fun onChannelTapped(channel: LiveChannel, alreadyFresh: Boolean = false) {
         if (!hasCreds) {
             uiBranch.setStatus("Missing GitHub Secrets: TG_API_ID / TG_API_HASH / TG_BOT_TOKEN")
             return
         }
 
         playJob?.cancel()
-        val vaultId = channel.vaultId
-        val messageId = channel.messageId
-        if (vaultId == null || messageId == null) {
-            uiBranch.setStatus("CH ${channel.id}: no active Telegram file")
-            return
-        }
-
         playJob = lifecycleScope.launch {
-            uiBranch.setStatus("Connecting TDLib for CH ${channel.id}... (${tdlibBranch.lastState})")
+            var liveChannel = channel
+            if (!alreadyFresh) {
+                uiBranch.setStatus("Syncing live clock for CH ${channel.id}...")
+                try {
+                    val freshChannels = scheduleBranch.fetchChannels()
+                    lastFetchElapsedMs = System.currentTimeMillis()
+                    uiBranch.renderChannels(freshChannels, channel.id)
+                    freshChannels.firstOrNull { it.id == channel.id }?.let {
+                        liveChannel = it
+                    }
+                } catch (_: Exception) {
+                    val extraSec = ((System.currentTimeMillis() - lastFetchElapsedMs) / 1000L).coerceAtLeast(0L)
+                    liveChannel = channel.copy(seekSeconds = channel.seekSeconds + extraSec)
+                }
+            }
+
+            val vaultId = liveChannel.vaultId
+            val messageId = liveChannel.messageId
+            if (vaultId == null || messageId == null) {
+                uiBranch.setStatus("CH ${liveChannel.id}: no active Telegram file")
+                return@launch
+            }
+
+            uiBranch.setStatus("Connecting TDLib for CH ${liveChannel.id}... (${tdlibBranch.lastState})")
             val ready = tdlibBranch.awaitReady(15_000L)
             if (!ready) {
                 uiBranch.setStatus("TDLib failed: ${tdlibBranch.lastState}")
                 return@launch
             }
-            uiBranch.setStatus("Resolving Telegram stream for ${channel.show}...")
+            uiBranch.setStatus("Resolving Telegram stream for ${liveChannel.show}...")
             val videoResult = tdlibBranch.resolveVideo(vaultId, messageId)
             videoResult.onSuccess { info ->
-                uiBranch.setStatus("Playing ${channel.show} (${info.fileSize / (1024 * 1024)} MB)")
-                playerBranch.playTdlibStream(tdlibBranch, info.fileId, info.fileSize, channel.seekSeconds)
+                uiBranch.setStatus("LIVE • ${liveChannel.show} (${info.fileSize / (1024 * 1024)} MB)")
+                playerBranch.playTdlibStream(tdlibBranch, info.fileId, info.fileSize, liveChannel.seekSeconds)
             }.onFailure { err ->
                 uiBranch.setStatus("Stream error: ${err.message}")
             }
