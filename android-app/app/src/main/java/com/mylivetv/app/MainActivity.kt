@@ -1,40 +1,37 @@
 package com.mylivetv.app
 
 import android.os.Bundle
-import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
-import androidx.media3.common.C
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
+import androidx.lifecycle.lifecycleScope
+import com.mylivetv.app.branches.player.ExoPlayerBranch
+import com.mylivetv.app.branches.schedule.ScheduleBranch
+import com.mylivetv.app.branches.tdlib.TdlibBranch
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
-    private var player: ExoPlayer? = null
+    private lateinit var playerBranch: ExoPlayerBranch
+    private lateinit var scheduleBranch: ScheduleBranch
+    private lateinit var tdlibBranch: TdlibBranch
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val playerView = PlayerView(this).apply {
-            setShowFastForwardButton(false)
-            setShowRewindButton(false)
-            setShowNextButton(false)
-            setShowPreviousButton(false)
-        }
-        setContentView(
-            playerView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        player = ExoPlayer.Builder(this)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build().also {
-                playerView.player = it
+        playerBranch = ExoPlayerBranch(this)
+        scheduleBranch = ScheduleBranch(BuildConfig.BACKEND_BASE_URL)
+        tdlibBranch = TdlibBranch(this)
+
+        setContentView(playerBranch.playerView, playerBranch.playerView.layoutParams)
+
+        lifecycleScope.launch {
+            try {
+                scheduleBranch.fetchChannels()
+            } catch (_: Exception) {
+                // Keep UI alive even if offline on initial launch
             }
+        }
     }
 
     override fun onDestroy() {
-        player?.release()
-        player = null
+        playerBranch.release()
         super.onDestroy()
     }
 }
