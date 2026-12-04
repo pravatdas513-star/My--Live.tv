@@ -15,7 +15,8 @@ import kotlin.coroutines.resume
 
 data class TdlibVideoInfo(
     val fileId: Int,
-    val fileSize: Long
+    val fileSize: Long,
+    val durationSec: Int = 0
 )
 
 class TdlibBranch(private val context: Context) {
@@ -145,8 +146,12 @@ class TdlibBranch(private val context: Context) {
         val msg = res as? TdApi.Message
             ?: return Result.failure(IllegalStateException("Unexpected TDLib response"))
 
+        var durationSec = 0
         val file: TdApi.File? = when (val content = msg.content) {
-            is TdApi.MessageVideo -> content.video.video
+            is TdApi.MessageVideo -> {
+                durationSec = content.video.duration
+                content.video.video
+            }
             is TdApi.MessageDocument -> content.document.document
             else -> null
         }
@@ -154,7 +159,7 @@ class TdlibBranch(private val context: Context) {
             return Result.failure(IllegalStateException("Message has no video/document"))
         }
         val size = if (file.size > 0L) file.size else file.expectedSize
-        return Result.success(TdlibVideoInfo(fileId = file.id, fileSize = size))
+        return Result.success(TdlibVideoInfo(fileId = file.id, fileSize = size, durationSec = durationSec))
     }
 
     fun cancelDownload(fileId: Int) {

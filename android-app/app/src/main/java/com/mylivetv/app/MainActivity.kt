@@ -124,7 +124,13 @@ class MainActivity : AppCompatActivity() {
                 if (videoResult.isSuccess) {
                     val info = videoResult.getOrThrow()
                     uiBranch.setStatus("LIVE • ${liveChannel.show} (${info.fileSize / (1024 * 1024)} MB)")
-                    playerBranch.playTdlibStream(tdlibBranch, info.fileId, info.fileSize, liveChannel.seekSeconds)
+                    playerBranch.playTdlibStream(
+                        tdlibBranch,
+                        info.fileId,
+                        info.fileSize,
+                        liveChannel.seekSeconds,
+                        info.durationSec
+                    )
                     return@launch
                 } else if (idx == candidates.lastIndex) {
                     val err = videoResult.exceptionOrNull()?.message ?: "resolve error"

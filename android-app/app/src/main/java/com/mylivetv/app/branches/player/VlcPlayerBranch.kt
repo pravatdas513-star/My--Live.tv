@@ -51,9 +51,15 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
                         pendingSeekMs = 0L
                         mainHandler.post {
                             if (mediaPlayer.isPlaying) {
+                                val length = mediaPlayer.length
+                                val safeTarget = if (length > 5000L) {
+                                    (target % length).coerceAtMost(length - 3000L)
+                                } else {
+                                    target
+                                }
                                 val current = mediaPlayer.time
-                                if (current < target - 3000L) {
-                                    mediaPlayer.setTime(target)
+                                if (safeTarget > 0L && current < safeTarget - 3000L) {
+                                    mediaPlayer.setTime(safeTarget)
                                 }
                             }
                         }
@@ -79,14 +85,25 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
         mediaPlayer.stop()
     }
 
-    fun playTdlibStream(tdlibBranch: TdlibBranch, fileId: Int, fileSize: Long, seekSeconds: Long) {
+    fun playTdlibStream(
+        tdlibBranch: TdlibBranch,
+        fileId: Int,
+        fileSize: Long,
+        seekSeconds: Long,
+        knownDurationSec: Int = 0
+    ) {
         stopPlayback()
-        pendingSeekMs = if (seekSeconds > 0L) seekSeconds * 1000L else 0L
+        val safeSeekSec = if (knownDurationSec > 10) {
+            (seekSeconds % knownDurationSec).coerceAtMost((knownDurationSec - 3).toLong())
+        } else {
+            seekSeconds
+        }
+        pendingSeekMs = if (safeSeekSec > 0L) safeSeekSec * 1000L else 0L
         val url = "${proxy.registerStream(fileId, fileSize)}?t=${System.currentTimeMillis()}"
         val media = Media(libVlc, Uri.parse(url)).apply {
             setHWDecoderEnabled(true, false)
-            if (seekSeconds > 0L) {
-                addOption(":start-time=$seekSeconds")
+            if (knownDurationSec > 10 && safeSeekSec > 0L) {
+                addOption(":start-time=$safeSeekSec")
             }
         }
         mediaPlayer.media = media
