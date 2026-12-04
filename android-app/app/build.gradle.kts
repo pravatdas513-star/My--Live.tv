@@ -11,12 +11,13 @@ android {
         applicationId = "com.mylivetv.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
-        val tgApiId = project.findProperty("TG_API_ID")?.toString()?.toIntOrNull() ?: 0
-        val tgApiHash = project.findProperty("TG_API_HASH")?.toString() ?: ""
-        val tgBotToken = project.findProperty("TG_BOT_TOKEN")?.toString() ?: ""
+        val rawApiId = (System.getenv("TG_API_ID") ?: project.findProperty("TG_API_ID")?.toString() ?: "").trim()
+        val tgApiId = rawApiId.toIntOrNull() ?: 0
+        val tgApiHash = (System.getenv("TG_API_HASH") ?: project.findProperty("TG_API_HASH")?.toString() ?: "").trim()
+        val tgBotToken = (System.getenv("TG_BOT_TOKEN") ?: project.findProperty("TG_BOT_TOKEN")?.toString() ?: "").trim()
 
         buildConfigField("String", "BACKEND_BASE_URL", "\"https://my-live-tv-zrbg.onrender.com\"")
         buildConfigField("int", "TG_API_ID", tgApiId.toString())
