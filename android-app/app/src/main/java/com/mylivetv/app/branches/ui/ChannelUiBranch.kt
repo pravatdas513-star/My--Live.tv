@@ -25,7 +25,7 @@ class ChannelUiBranch(
     private val nextText: TextView
     private val statusText: TextView
     private val channelListLayout: LinearLayout
-    private var selectedChannelId: Int = -1
+    private var selectedChannelId: String? = null
     private var currentChannels: List<LiveChannel> = emptyList()
 
     val rootView: LinearLayout = LinearLayout(context).apply {
@@ -117,11 +117,11 @@ class ChannelUiBranch(
         statusText.text = message
     }
 
-    fun renderChannels(channels: List<LiveChannel>, activeId: Int = selectedChannelId) {
+    fun renderChannels(channels: List<LiveChannel>, activeId: String? = selectedChannelId) {
         currentChannels = channels
-        if (activeId != -1) {
+        if (activeId != null) {
             selectedChannelId = activeId
-        } else if (selectedChannelId == -1 && channels.isNotEmpty()) {
+        } else if (selectedChannelId == null && channels.isNotEmpty()) {
             selectedChannelId = channels.first().id
         }
 
