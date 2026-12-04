@@ -20,13 +20,14 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
-      - name: Ensure Gradle CLI & Build Debug APK
+      - name: Install Gradle 8.7 & Build Debug APK
         run: |
-          if ! command -v gradle >/dev/null 2>&1; then
-            sudo apt-get update -y && sudo apt-get install -y gradle
-          fi
+          GRADLE_VER="8.7"
+          curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /opt/gradle
+          export PATH="/opt/gradle/gradle-${GRADLE_VER}/bin:$PATH"
           cd android-app
-          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          gradle wrapper --gradle-version "${GRADLE_VER}" --distribution-type bin
           ./gradlew assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
