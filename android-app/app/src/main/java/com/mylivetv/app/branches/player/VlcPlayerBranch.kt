@@ -48,7 +48,7 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
                         pendingSeekMs = 0L
                         val current = mediaPlayer.time
                         if (current < target - 3000L) {
-                            mediaPlayer.time = target
+                            mediaPlayer.setTime(target)
                         }
                     }
                 }
