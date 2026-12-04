@@ -78,6 +78,8 @@ class TdlibHttpProxy(private val tdlibBranch: TdlibBranch) {
 
                 val requestLine = reader.readLine() ?: return
                 val isHead = requestLine.startsWith("HEAD ")
+                val reqPath = requestLine.split(" ").getOrNull(1)?.substringBefore("?") ?: ""
+                val reqFileId = reqPath.removePrefix("/stream/").toIntOrNull()
 
                 var rangeHeader: String? = null
                 while (true) {
@@ -90,7 +92,7 @@ class TdlibHttpProxy(private val tdlibBranch: TdlibBranch) {
 
                 val fileId = activeFileId
                 val totalSize = activeFileSize
-                if (fileId < 0 || totalSize <= 0L) {
+                if (fileId < 0 || totalSize <= 0L || (reqFileId != null && reqFileId != fileId)) {
                     writeStatus(out, "404 Not Found")
                     return
                 }

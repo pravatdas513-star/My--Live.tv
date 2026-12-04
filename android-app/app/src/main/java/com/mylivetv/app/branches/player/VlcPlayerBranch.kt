@@ -2,6 +2,8 @@ package com.mylivetv.app.branches.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.widget.FrameLayout
 import com.mylivetv.app.branches.tdlib.TdlibBranch
 import org.videolan.libvlc.LibVLC
@@ -19,6 +21,7 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
         isFocusable = false
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val proxy = TdlibHttpProxy(tdlibBranch)
     private val libVlc = LibVLC(
         context,
@@ -46,14 +49,20 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
                     val target = pendingSeekMs
                     if (target > 0L) {
                         pendingSeekMs = 0L
-                        val current = mediaPlayer.time
-                        if (current < target - 3000L) {
-                            mediaPlayer.setTime(target)
+                        mainHandler.post {
+                            if (mediaPlayer.isPlaying) {
+                                val current = mediaPlayer.time
+                                if (current < target - 3000L) {
+                                    mediaPlayer.setTime(target)
+                                }
+                            }
                         }
                     }
                 }
                 MediaPlayer.Event.EncounteredError -> {
-                    errorListener?.invoke("VLC playback error")
+                    mainHandler.post {
+                        errorListener?.invoke("VLC playback error")
+                    }
                 }
             }
         }
@@ -65,12 +74,13 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
 
     fun stopPlayback() {
         pendingSeekMs = 0L
+        mainHandler.removeCallbacksAndMessages(null)
         proxy.resetActiveStream()
         mediaPlayer.stop()
     }
 
     fun playTdlibStream(tdlibBranch: TdlibBranch, fileId: Int, fileSize: Long, seekSeconds: Long) {
-        mediaPlayer.stop()
+        stopPlayback()
         pendingSeekMs = if (seekSeconds > 0L) seekSeconds * 1000L else 0L
         val url = "${proxy.registerStream(fileId, fileSize)}?t=${System.currentTimeMillis()}"
         val media = Media(libVlc, Uri.parse(url)).apply {
@@ -85,6 +95,7 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
     }
 
     fun release() {
+        mainHandler.removeCallbacksAndMessages(null)
         proxy.close()
         mediaPlayer.stop()
         mediaPlayer.detachViews()
