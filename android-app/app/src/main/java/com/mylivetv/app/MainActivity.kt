@@ -95,14 +95,14 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
 
-            val candidates = buildList {
+            val candidates = buildList<Long> {
                 if (liveChannel.episodes.isNotEmpty()) {
                     val startIdx = liveChannel.episodeIndex.coerceIn(0, liveChannel.episodes.lastIndex)
                     for (offset in liveChannel.episodes.indices) {
                         add(liveChannel.episodes[(startIdx + offset) % liveChannel.episodes.size])
                     }
-                } else if (liveChannel.messageId != null) {
-                    add(liveChannel.messageId)
+                } else {
+                    liveChannel.messageId?.let { add(it) }
                 }
             }.distinct()
 
