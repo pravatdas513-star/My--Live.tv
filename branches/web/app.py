@@ -247,6 +247,7 @@ HTML_PAGE = """<!DOCTYPE html>
     let nowData = null;
     let currentKey = "";
     let pendingSeek = 0;
+    let needsSeek = false;
     let deferredPrompt = null;
     let activeAudioIdx = 0;
     let activeSubIdx = -1;
@@ -297,6 +298,16 @@ HTML_PAGE = """<!DOCTYPE html>
       subBtn.textContent = 'CC: Off';
     }
 
+    function applyLiveSeek() {
+      if (!needsSeek || !isFinite(player.duration) || player.duration <= 0) return;
+      const target = pendingSeek > 0 ? (pendingSeek % player.duration) : 0;
+      if (target > 1 && Math.abs(player.currentTime - target) > 3) {
+        try {
+          player.currentTime = target;
+        } catch (e) {}
+      }
+    }
+
     langBtn.addEventListener('click', () => {
       const tracks = player.audioTracks;
       if (!tracks || tracks.length <= 1) {
@@ -335,10 +346,15 @@ HTML_PAGE = """<!DOCTYPE html>
 
     player.addEventListener('loadedmetadata', () => {
       resetTrackButtons();
-      if (pendingSeek > 0 && isFinite(player.duration) && pendingSeek < player.duration) {
-        player.currentTime = pendingSeek;
-      }
+      applyLiveSeek();
       player.play().catch(() => {});
+    });
+
+    player.addEventListener('canplay', () => {
+      if (needsSeek) {
+        applyLiveSeek();
+        needsSeek = false;
+      }
     });
 
     function loadStream(cid, ch) {
@@ -347,11 +363,13 @@ HTML_PAGE = """<!DOCTYPE html>
       currentKey = key;
 
       if (!ch.message_id) {
+        needsSeek = false;
         player.removeAttribute('src');
         player.load();
         return;
       }
       pendingSeek = ch.seek_seconds || 0;
+      needsSeek = pendingSeek > 0;
       player.src = `/api/stream/${cid}?m=${ch.message_id}`;
       player.load();
     }
