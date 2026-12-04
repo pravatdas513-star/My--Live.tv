@@ -1,6 +1,6 @@
 """
 BRANCH: web
-Minimalist MyLiveTV PWA: scrub-locked Live TV player with inside-screen overlay controls, true fullscreen, and server-side multi-audio switching.
+Minimalist MyLiveTV PWA: scrub-locked Live TV player with inside-screen overlay controls, true fullscreen, and server-side multi-audio dropdown.
 """
 import struct
 import zlib
@@ -110,9 +110,10 @@ HTML_PAGE = """<!DOCTYPE html>
     .now-info{display:flex;flex-direction:column;gap:2px}
     .now-title{font-size:1.05rem;font-weight:700}
     .next-title{font-size:.86rem;color:#94a3b8}
-    .track-controls{display:flex;gap:8px;flex-wrap:wrap}
-    .track-btn{background:#1e293b;color:#f8fafc;border:1px solid #334155;padding:6px 12px;border-radius:8px;font-size:.82rem;font-weight:600;cursor:pointer}
-    .track-btn:hover{border-color:#38bdf8;color:#38bdf8}
+    .track-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .track-btn,.track-select{background:#1e293b;color:#f8fafc;border:1px solid #334155;padding:6px 12px;border-radius:8px;font-size:.82rem;font-weight:600;cursor:pointer;outline:none}
+    .track-btn:hover,.track-select:hover,.track-select:focus{border-color:#38bdf8;color:#38bdf8}
+    .track-select option{background:#0f172a;color:#f8fafc}
     .track-msg{display:none;background:#1e293b;color:#cbd5e1;padding:8px 14px;font-size:.82rem;border-top:1px solid #334155}
     .channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
     .ch-card{background:#111827;border:2px solid #1e293b;border-radius:12px;padding:14px;cursor:pointer;transition:border-color .15s}
@@ -157,7 +158,9 @@ HTML_PAGE = """<!DOCTYPE html>
           <div class="next-title" id="nextTitle">Next: —</div>
         </div>
         <div class="track-controls">
-          <button class="track-btn" id="langBtn">Audio: Default</button>
+          <select class="track-select" id="langSelect" aria-label="Audio Language">
+            <option value="0">Audio: Default</option>
+          </select>
           <button class="track-btn" id="subBtn">CC: Off</button>
         </div>
       </div>
@@ -176,7 +179,7 @@ HTML_PAGE = """<!DOCTYPE html>
     const playBtn = document.getElementById('playBtn');
     const muteBtn = document.getElementById('muteBtn');
     const fsBtn = document.getElementById('fsBtn');
-    const langBtn = document.getElementById('langBtn');
+    const langSelect = document.getElementById('langSelect');
     const subBtn = document.getElementById('subBtn');
     const trackMsg = document.getElementById('trackMsg');
 
@@ -207,20 +210,37 @@ HTML_PAGE = """<!DOCTYPE html>
       window._tNote = setTimeout(() => { trackMsg.style.display = 'none'; }, 4000);
     }
 
+    function populateAudioDropdown() {
+      langSelect.innerHTML = '';
+      if (!serverAudioTracks.length) {
+        const opt = document.createElement('option');
+        opt.value = '0';
+        opt.textContent = 'Audio: Default';
+        langSelect.appendChild(opt);
+        langSelect.disabled = true;
+        return;
+      }
+      serverAudioTracks.forEach((t, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = `Audio: ${t.label}`;
+        langSelect.appendChild(opt);
+      });
+      langSelect.value = String(activeAudioIdx);
+      langSelect.disabled = serverAudioTracks.length <= 1;
+    }
+
     function resetTrackButtons() {
       activeSubIdx = -1;
       subBtn.textContent = 'CC: Off';
-      if (serverAudioTracks.length > 0 && serverAudioTracks[activeAudioIdx]) {
-        langBtn.textContent = `Audio: ${serverAudioTracks[activeAudioIdx].label}`;
-      } else {
-        langBtn.textContent = 'Audio: Default';
-      }
+      populateAudioDropdown();
     }
 
     async function fetchServerTracks(cid, msgId) {
       serverAudioTracks = [];
       activeAudioIdx = 0;
-      langBtn.textContent = 'Audio: Loading...';
+      langSelect.innerHTML = '<option value="0">Audio: Loading...</option>';
+      langSelect.disabled = true;
       try {
         const res = await fetch(`/api/stream/${cid}/tracks?m=${msgId}`);
         const data = await res.json();
@@ -311,18 +331,15 @@ HTML_PAGE = """<!DOCTYPE html>
       if (['ArrowLeft', 'ArrowRight', 'j', 'l', 'J', 'L'].includes(e.key)) e.preventDefault();
     });
 
-    langBtn.addEventListener('click', () => {
-      if (!serverAudioTracks || serverAudioTracks.length <= 1) {
-        showTrackNote('This episode only has 1 audio track.');
-        return;
-      }
+    langSelect.addEventListener('change', () => {
+      const idx = parseInt(langSelect.value, 10);
+      if (isNaN(idx) || !serverAudioTracks[idx] || idx === activeAudioIdx) return;
       const active = nowData && nowData.channels ? nowData.channels[selectedCh] : null;
       if (!active || !active.message_id) return;
 
       const currentPos = Math.floor(remuxBaseOffset + (player.currentTime || 0));
-      activeAudioIdx = (activeAudioIdx + 1) % serverAudioTracks.length;
+      activeAudioIdx = idx;
       const track = serverAudioTracks[activeAudioIdx];
-      langBtn.textContent = `Audio: ${track.label}`;
       showTrackNote(`Switching audio to ${track.label} (~2-3s)...`);
 
       if (activeAudioIdx === 0) {
