@@ -211,7 +211,7 @@ HTML_PAGE = """<!DOCTYPE html>
     let selectedCh = "1", nowData = null, currentKey = "", pendingSeek = 0;
     let needsSeek = false, isSystemSeeking = false, lastValidTime = 0;
     let deferredPrompt = null, hideTimer = null;
-    let tgClient = null, tgReadyPromise = null, swReady = false;
+    let tgClient = null, tgReadyPromise = null, swReady = false, defaultVaultId = null;
     const mediaCache = new Map();
 
     const player = document.getElementById('tvPlayer');
@@ -248,8 +248,12 @@ HTML_PAGE = """<!DOCTYPE html>
       if (tgClient) return tgClient;
       if (tgReadyPromise) return tgReadyPromise;
       tgReadyPromise = (async () => {
+        setNote('Fetching stream config...');
         const res = await fetch('/api/stream/config');
+        if (!res.ok) throw new Error(`Config HTTP ${res.status}`);
         const cfg = await res.json();
+        defaultVaultId = cfg.vault_id;
+        setNote('Connecting browser directly to Telegram WebSocket...');
         const cli = new Client({
           storage: new StorageLocalStorage("mylivetv_tg_v1"),
           apiId: cfg.api_id,
@@ -260,7 +264,12 @@ HTML_PAGE = """<!DOCTYPE html>
         p2pStatus.textContent = 'Direct: User Internet';
         setNote('Connected directly to Telegram — 0 MB Render video bandwidth.');
         return cli;
-      })();
+      })().catch((err) => {
+        tgReadyPromise = null;
+        p2pStatus.textContent = 'Direct Failed';
+        setNote('Telegram connect error: ' + String(err));
+        throw err;
+      });
       return tgReadyPromise;
     }
 
@@ -280,7 +289,6 @@ HTML_PAGE = """<!DOCTYPE html>
       return meta;
     }
 
-    // Handle byte-range requests from Service Worker directly via MTKruto
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', async (ev) => {
         const msg = ev.data;
@@ -292,11 +300,10 @@ HTML_PAGE = """<!DOCTYPE html>
           const m = /bytes=(\d*)-(\d*)/.exec(msg.rangeHeader || 'bytes=0-');
           let start = m && m[1] ? parseInt(m[1], 10) : 0;
           let reqEnd = m && m[2] ? parseInt(m[2], 10) : Math.min(start + 1024 * 1024 - 1, fileSize - 1);
-          // Cap each range fetch to 1 MB for fast seeking & low RAM
           const end = Math.min(reqEnd, start + 1024 * 1024 - 1, fileSize - 1);
           const needed = end - start + 1;
 
-          const CHUNK_ALIGN = 524288; // 512 KB Telegram alignment
+          const CHUNK_ALIGN = 524288;
           const alignedOffset = Math.floor(start / CHUNK_ALIGN) * CHUNK_ALIGN;
           const skip = start - alignedOffset;
 
@@ -329,6 +336,7 @@ HTML_PAGE = """<!DOCTYPE html>
             [out.buffer]
           );
         } catch (err) {
+          setNote('Stream chunk error: ' + String(err));
           port.postMessage({ error: String(err) });
         }
       });
@@ -441,19 +449,29 @@ HTML_PAGE = """<!DOCTYPE html>
       const key = `${cid}:${ch.message_id || 'none'}`;
       if (key === currentKey) return;
       currentKey = key;
-      if (!ch.message_id || !ch.vault_id) {
+      if (!ch.message_id) {
         needsSeek = false;
         player.removeAttribute('src');
         player.load();
         return;
       }
-      if (!swReady) await ensureServiceWorker();
-      await getTgClient();
-      pendingSeek = ch.seek_seconds || 0;
-      needsSeek = pendingSeek > 0;
-      lastValidTime = 0;
-      player.src = `/direct-stream/${ch.vault_id}/${ch.message_id}`;
-      player.load();
+      try {
+        if (!swReady) await ensureServiceWorker();
+        await getTgClient();
+        const vId = ch.vault_id || defaultVaultId;
+        if (!vId) {
+          setNote('Missing vault_id from server config.');
+          return;
+        }
+        pendingSeek = ch.seek_seconds || 0;
+        needsSeek = pendingSeek > 0;
+        lastValidTime = 0;
+        player.src = `/direct-stream/${vId}/${ch.message_id}`;
+        player.load();
+      } catch (err) {
+        currentKey = "";
+        setNote('Load stream failed: ' + String(err));
+      }
     }
 
     function render() {
@@ -479,7 +497,9 @@ HTML_PAGE = """<!DOCTYPE html>
         const res = await fetch('/api/schedule/now');
         nowData = await res.json();
         render();
-      } catch (e) {}
+      } catch (e) {
+        setNote('Schedule fetch error: ' + String(e));
+      }
     }
 
     (async () => {

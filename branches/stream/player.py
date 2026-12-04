@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 from branches.config.settings import get_bot_tokens
+from branches.schedule.clock import get_live_state
 
 router = APIRouter(prefix="/api/stream", tags=["stream"])
 
@@ -32,11 +33,20 @@ async def get_direct_stream_config():
         )
     token = tokens[_rr_index % len(tokens)]
     _rr_index += 1
+
+    vault_id = None
+    for ch in (1, 2, 3):
+        st = get_live_state(ch)
+        if st.get("vault_id"):
+            vault_id = int(st["vault_id"])
+            break
+
     return JSONResponse(
         content={
             "api_id": int(api_id),
             "api_hash": api_hash,
             "bot_token": token,
+            "vault_id": vault_id,
         },
         headers={"Cache-Control": "no-store"},
     )
