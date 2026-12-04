@@ -3,7 +3,7 @@ package com.mylivetv.app
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.mylivetv.app.branches.player.ExoPlayerBranch
+import com.mylivetv.app.branches.player.VlcPlayerBranch
 import com.mylivetv.app.branches.schedule.LiveChannel
 import com.mylivetv.app.branches.schedule.ScheduleBranch
 import com.mylivetv.app.branches.tdlib.TdlibBranch
@@ -12,7 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
-    private lateinit var playerBranch: ExoPlayerBranch
+    private lateinit var playerBranch: VlcPlayerBranch
     private lateinit var scheduleBranch: ScheduleBranch
     private lateinit var tdlibBranch: TdlibBranch
     private lateinit var uiBranch: ChannelUiBranch
@@ -21,9 +21,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        playerBranch = ExoPlayerBranch(this)
-        scheduleBranch = ScheduleBranch(BuildConfig.BACKEND_BASE_URL)
         tdlibBranch = TdlibBranch(this)
+        playerBranch = VlcPlayerBranch(this, tdlibBranch)
+        scheduleBranch = ScheduleBranch(BuildConfig.BACKEND_BASE_URL)
         uiBranch = ChannelUiBranch(this, playerBranch.playerView) { channel ->
             onChannelTapped(channel)
         }
