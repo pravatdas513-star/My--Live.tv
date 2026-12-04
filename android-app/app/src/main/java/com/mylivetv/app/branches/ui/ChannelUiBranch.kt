@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -16,17 +18,35 @@ import com.mylivetv.app.branches.schedule.LiveChannel
 class ChannelUiBranch(
     private val context: Context,
     playerView: View,
-    private val onChannelClick: (LiveChannel) -> Unit
+    private val onChannelClick: (LiveChannel) -> Unit,
+    private val onAudioClick: () -> Unit,
+    private val onFullscreenToggle: (Boolean) -> Unit
 ) {
     private val density = context.resources.displayMetrics.density
     private fun dp(value: Int): Int = (value * density).toInt()
+    private val uiHandler = Handler(Looper.getMainLooper())
 
+    private val header: TextView
+    private val playerContainer: FrameLayout
+    private val controlsOverlay: LinearLayout
+    private val overlayTitleText: TextView
+    private val audioBtn: TextView
+    private val fullscreenBtn: TextView
+    private val infoBox: LinearLayout
+    private val scrollView: ScrollView
     private val nowText: TextView
     private val nextText: TextView
     private val statusText: TextView
     private val channelListLayout: LinearLayout
+
     private var selectedChannelId: String? = null
     private var currentChannels: List<LiveChannel> = emptyList()
+    private var isFullscreen: Boolean = false
+    private val portraitPlayerHeight: Int
+
+    private val hideControlsRunnable = Runnable {
+        controlsOverlay.visibility = View.GONE
+    }
 
     val rootView: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -38,7 +58,11 @@ class ChannelUiBranch(
     }
 
     init {
-        val header = TextView(context).apply {
+        val dm = context.resources.displayMetrics
+        val portraitWidth = minOf(dm.widthPixels, dm.heightPixels)
+        portraitPlayerHeight = (portraitWidth * 9) / 16
+
+        header = TextView(context).apply {
             text = "MyLiveTV"
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
@@ -47,17 +71,19 @@ class ChannelUiBranch(
         }
         rootView.addView(header)
 
-        // Strict 16:9 pixel height so LibVLC cannot expand over the channel list
-        val screenWidth = context.resources.displayMetrics.widthPixels
-        val playerHeight = (screenWidth * 9) / 16
-        val playerContainer = FrameLayout(context).apply {
+        // Strict 16:9 pixel height in portrait; expands to MATCH_PARENT in fullscreen
+        playerContainer = FrameLayout(context).apply {
             setBackgroundColor(Color.BLACK)
             clipChildren = true
             clipToPadding = true
+            isClickable = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                playerHeight
+                portraitPlayerHeight
             )
+            setOnClickListener {
+                toggleControlsOverlay()
+            }
         }
         (playerView.parent as? ViewGroup)?.removeView(playerView)
         playerContainer.addView(
@@ -68,9 +94,78 @@ class ChannelUiBranch(
                 Gravity.CENTER
             )
         )
+
+        // VLC-style bottom control bar overlay
+        controlsOverlay = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.TRANSPARENT, Color.parseColor("#CC000000"))
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+        }
+
+        overlayTitleText = TextView(context).apply {
+            text = "LIVE"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        audioBtn = TextView(context).apply {
+            text = "Audio"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(Color.parseColor("#B3FF8800"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(10)
+            }
+            setOnClickListener {
+                scheduleHideControls()
+                onAudioClick()
+            }
+        }
+
+        fullscreenBtn = TextView(context).apply {
+            text = "⛶"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(Color.parseColor("#99000000"))
+            }
+            setOnClickListener {
+                scheduleHideControls()
+                onFullscreenToggle(!isFullscreen)
+            }
+        }
+
+        controlsOverlay.addView(overlayTitleText)
+        controlsOverlay.addView(audioBtn)
+        controlsOverlay.addView(fullscreenBtn)
+        playerContainer.addView(controlsOverlay)
+        scheduleHideControls()
+
         rootView.addView(playerContainer)
 
-        val infoBox = LinearLayout(context).apply {
+        infoBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(8))
         }
@@ -98,7 +193,7 @@ class ChannelUiBranch(
         infoBox.addView(statusText)
         rootView.addView(infoBox)
 
-        val scrollView = ScrollView(context).apply {
+        scrollView = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
@@ -111,6 +206,46 @@ class ChannelUiBranch(
         }
         scrollView.addView(channelListLayout)
         rootView.addView(scrollView)
+    }
+
+    private fun toggleControlsOverlay() {
+        if (controlsOverlay.visibility == View.VISIBLE) {
+            uiHandler.removeCallbacks(hideControlsRunnable)
+            controlsOverlay.visibility = View.GONE
+        } else {
+            controlsOverlay.visibility = View.VISIBLE
+            scheduleHideControls()
+        }
+    }
+
+    private fun scheduleHideControls() {
+        uiHandler.removeCallbacks(hideControlsRunnable)
+        uiHandler.postDelayed(hideControlsRunnable, 4000L)
+    }
+
+    fun setFullscreen(fullscreen: Boolean) {
+        isFullscreen = fullscreen
+        if (fullscreen) {
+            header.visibility = View.GONE
+            infoBox.visibility = View.GONE
+            scrollView.visibility = View.GONE
+            playerContainer.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+            fullscreenBtn.text = "✕"
+        } else {
+            header.visibility = View.VISIBLE
+            infoBox.visibility = View.VISIBLE
+            scrollView.visibility = View.VISIBLE
+            playerContainer.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                portraitPlayerHeight
+            )
+            fullscreenBtn.text = "⛶"
+        }
+        controlsOverlay.visibility = View.VISIBLE
+        scheduleHideControls()
     }
 
     fun setStatus(message: String) {
@@ -129,6 +264,7 @@ class ChannelUiBranch(
         if (active != null) {
             nowText.text = "Now: ${active.show}"
             nextText.text = "Next: ${active.nextShow}"
+            overlayTitleText.text = "CH ${active.id} •${active.show}"
         }
 
         channelListLayout.removeAllViews()
@@ -145,43 +281,4 @@ class ChannelUiBranch(
                         if (isSelected) Color.parseColor("#38BDF8") else Color.parseColor("#1E293B")
                     )
                 }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(10)
-                }
-                setOnClickListener {
-                    selectedChannelId = ch.id
-                    renderChannels(currentChannels, ch.id)
-                    onChannelClick(ch)
-                }
-            }
-
-            val title = TextView(context).apply {
-                text = "CH ${ch.id} • ${ch.name}"
-                textSize = 15f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#38BDF8"))
-            }
-            val show = TextView(context).apply {
-                text = "Now: ${ch.show}"
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                setPadding(0, dp(3), 0, 0)
-            }
-            val next = TextView(context).apply {
-                text = "Next: ${ch.nextShow}"
-                textSize = 13f
-                setTextColor(Color.parseColor("#94A3B8"))
-                setPadding(0, dp(2), 0, 0)
-            }
-
-            card.addView(title)
-            card.addView(show)
-            card.addView(next)
-            channelListLayout.addView(card)
-        }
-    }
-}
+                layoutParams =

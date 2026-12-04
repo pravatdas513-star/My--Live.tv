@@ -11,6 +11,12 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 
+data class AudioTrackOption(
+    val id: Int,
+    val name: String,
+    val isSelected: Boolean
+)
+
 class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
     val playerView: VLCVideoLayout = VLCVideoLayout(context).apply {
         layoutParams = FrameLayout.LayoutParams(
@@ -86,6 +92,25 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
 
     fun setEndReachedListener(onEndReached: () -> Unit) {
         endReachedListener = onEndReached
+    }
+
+    fun getAudioTracks(): List<AudioTrackOption> {
+        val tracks = mediaPlayer.audioTracks ?: return emptyList()
+        val currentId = mediaPlayer.audioTrack
+        return tracks
+            .filter { it.id != -1 }
+            .mapIndexed { idx, track ->
+                val label = track.name?.takeIf { it.isNotBlank() } ?: "Track ${idx + 1}"
+                AudioTrackOption(
+                    id = track.id,
+                    name = label,
+                    isSelected = track.id == currentId
+                )
+            }
+    }
+
+    fun setAudioTrack(trackId: Int): Boolean {
+        return mediaPlayer.setAudioTrack(trackId)
     }
 
     fun stopPlayback() {

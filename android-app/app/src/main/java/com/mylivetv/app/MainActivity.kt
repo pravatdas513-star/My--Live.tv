@@ -1,7 +1,14 @@
 package com.mylivetv.app
 
+import android.app.AlertDialog
+import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.mylivetv.app.branches.player.VlcPlayerBranch
 import com.mylivetv.app.branches.schedule.LiveChannel
@@ -21,15 +28,31 @@ class MainActivity : AppCompatActivity() {
     private var lastFetchElapsedMs: Long = 0L
     private var currentChannel: LiveChannel? = null
     private var currentMsgId: Long? = null
+    private var isFullscreen: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tdlibBranch = TdlibBranch(this)
         playerBranch = VlcPlayerBranch(this, tdlibBranch)
         scheduleBranch = ScheduleBranch(BuildConfig.BACKEND_BASE_URL)
-        uiBranch = ChannelUiBranch(this, playerBranch.playerView) { channel ->
-            onChannelTapped(channel)
-        }
+        uiBranch = ChannelUiBranch(
+            context = this,
+            playerView = playerBranch.playerView,
+            onChannelClick = { channel -> onChannelTapped(channel) },
+            onAudioClick = { showAudioTrackDialog() },
+            onFullscreenToggle = { enable -> setFullscreenMode(enable) }
+        )
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isFullscreen) {
+                    setFullscreenMode(false)
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
 
         playerBranch.setErrorListener { err ->
             runOnUiThread { uiBranch.setStatus(err) }
@@ -67,6 +90,42 @@ class MainActivity : AppCompatActivity() {
                 uiBranch.setStatus("Schedule load failed: ${e.message ?: "offline"}")
             }
         }
+    }
+
+    private fun showAudioTrackDialog() {
+        val tracks = playerBranch.getAudioTracks()
+        if (tracks.isEmpty()) {
+            Toast.makeText(this, "No audio tracks loaded yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = tracks.map { it.name }.toTypedArray()
+        val checkedIdx = tracks.indexOfFirst { it.isSelected }.coerceAtLeast(0)
+
+        AlertDialog.Builder(this)
+            .setTitle("Audio Language")
+            .setSingleChoiceItems(names, checkedIdx) { dialog, which ->
+                val picked = tracks[which]
+                playerBranch.setAudioTrack(picked.id)
+                Toast.makeText(this, "Audio: ${picked.name}", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun setFullscreenMode(enable: Boolean) {
+        isFullscreen = enable
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (enable) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+        uiBranch.setFullscreen(enable)
     }
 
     private fun onChannelTapped(
