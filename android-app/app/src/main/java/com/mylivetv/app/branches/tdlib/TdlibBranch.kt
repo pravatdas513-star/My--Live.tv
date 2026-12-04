@@ -8,6 +8,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 data class TdlibVideoInfo(
@@ -22,6 +25,13 @@ class TdlibBranch(private val context: Context) {
     private var apiHash: String = ""
     private var botToken: String = ""
     private var statusCallback: ((String) -> Unit)? = null
+
+    private val trackedFileIds = ConcurrentHashMap.newKeySet<Int>()
+    private val activeLatches = ConcurrentHashMap.newKeySet<CountDownLatch>()
+
+    @Volatile
+    private var activeDownloadFileId: Int = -1
+
     @Volatile
     var lastState: String = "not started"
         private set
@@ -156,28 +166,64 @@ class TdlibBranch(private val context: Context) {
         client?.send(req, null)
     }
 
-    fun downloadChunkBlocking(fileId: Int, offset: Long, limit: Long): TdApi.File? {
-        val c = client ?: return null
-        val latch = java.util.concurrent.CountDownLatch(1)
-        var resultFile: TdApi.File? = null
-        val req = TdApi.DownloadFile().apply {
-            this.fileId = fileId
-            priority = 32
-            this.offset = offset
-            this.limit = limit
-            synchronous = true
+    fun cancelAllDownloads() {
+        activeDownloadFileId = -1
+        for (id in trackedFileIds.toList()) {
+            cancelDownload(id)
         }
-        c.send(req) { obj ->
-            if (obj is TdApi.File) {
-                resultFile = obj
-            }
+        for (latch in activeLatches.toList()) {
             latch.countDown()
         }
-        latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
-        return resultFile
+        activeLatches.clear()
+    }
+
+    fun setActiveFile(fileId: Int) {
+        for (id in trackedFileIds.toList()) {
+            if (id != fileId) {
+                cancelDownload(id)
+            }
+        }
+        for (latch in activeLatches.toList()) {
+            latch.countDown()
+        }
+        activeLatches.clear()
+        activeDownloadFileId = fileId
+        if (fileId >= 0) {
+            trackedFileIds.add(fileId)
+        }
+    }
+
+    fun downloadChunkBlocking(fileId: Int, offset: Long, limit: Long): TdApi.File? {
+        if (fileId != activeDownloadFileId) return null
+        val c = client ?: return null
+        trackedFileIds.add(fileId)
+
+        val latch = CountDownLatch(1)
+        activeLatches.add(latch)
+        var resultFile: TdApi.File? = null
+        try {
+            val req = TdApi.DownloadFile().apply {
+                this.fileId = fileId
+                priority = 32
+                this.offset = offset
+                this.limit = limit
+                synchronous = true
+            }
+            c.send(req) { obj ->
+                if (obj is TdApi.File && fileId == activeDownloadFileId) {
+                    resultFile = obj
+                }
+                latch.countDown()
+            }
+            latch.await(15, TimeUnit.SECONDS)
+        } finally {
+            activeLatches.remove(latch)
+        }
+        return if (fileId == activeDownloadFileId) resultFile else null
     }
 
     fun close() {
+        cancelAllDownloads()
         client?.send(TdApi.Close(), null)
         client = null
     }

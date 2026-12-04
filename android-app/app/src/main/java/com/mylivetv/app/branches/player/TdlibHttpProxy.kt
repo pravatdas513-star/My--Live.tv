@@ -42,12 +42,9 @@ class TdlibHttpProxy(private val tdlibBranch: TdlibBranch) {
     }
 
     fun resetActiveStream() {
-        val prevFileId = activeFileId
         activeFileId = -1
         activeFileSize = 0L
-        if (prevFileId >= 0) {
-            tdlibBranch.cancelDownload(prevFileId)
-        }
+        tdlibBranch.cancelAllDownloads()
         for (s in activeSockets.toList()) {
             try { s.close() } catch (_: Exception) {}
         }
@@ -55,15 +52,12 @@ class TdlibHttpProxy(private val tdlibBranch: TdlibBranch) {
     }
 
     fun registerStream(fileId: Int, fileSize: Long): String {
-        val prevFileId = activeFileId
-        if (prevFileId >= 0 && prevFileId != fileId) {
-            tdlibBranch.cancelDownload(prevFileId)
-        }
         for (s in activeSockets.toList()) {
             try { s.close() } catch (_: Exception) {}
         }
         activeSockets.clear()
 
+        tdlibBranch.setActiveFile(fileId)
         activeFileId = fileId
         activeFileSize = fileSize
         return "http://127.0.0.1:$port/stream/$fileId"
