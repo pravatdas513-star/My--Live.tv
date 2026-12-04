@@ -4,7 +4,6 @@ MTProto (Pyrogram) video streaming endpoint with HTTP Range support.
 Rotates across worker bots from BOT_TOKENS to stream full-size Vault videos.
 """
 import asyncio
-import math
 import os
 from typing import Dict, List, Optional, Tuple
 from fastapi import APIRouter, HTTPException, Request
@@ -22,13 +21,14 @@ MAX_ACTIVE_CLIENTS = 3    # Keep RAM low on Render free tier
 _clients: List[Client] = []
 _init_lock = asyncio.Lock()
 _rr_index = 0
-_meta_cache: Dict[Tuple[int, int], Tuple[int, str, str]] = {}
+_init_errors: List[str] = []
 
 
 async def _get_client() -> Client:
     global _rr_index
     async with _init_lock:
         if not _clients:
+            _init_errors.clear()
             api_id = os.getenv("API_ID")
             api_hash = os.getenv("API_HASH")
             tokens = get_bot_tokens()
@@ -46,8 +46,17 @@ async def _get_client() -> Client:
                     in_memory=True,
                     no_updates=True,
                 )
-                await cli.start()
-                _clients.append(cli)
+                try:
+                    await cli.start()
+                    _clients.append(cli)
+                except Exception as e:
+                    _init_errors.append(f"worker_{idx}: {type(e).__name__}: {e}")
+
+            if not _clients:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"All worker bots failed to start: {'; '.join(_init_errors)}",
+                )
 
     client = _clients[_rr_index % len(_clients)]
     _rr_index += 1
@@ -81,7 +90,14 @@ def _parse_range(range_header: Optional[str], file_size: int) -> Tuple[int, int]
 
 async def _stream_message(vault_id: int, message_id: int, request: Request) -> StreamingResponse:
     client = await _get_client()
-    msg = await client.get_messages(vault_id, message_id)
+    try:
+        msg = await client.get_messages(vault_id, message_id)
+    except Exception as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Telegram get_messages({vault_id}, {message_id}) failed: {type(e).__name__}: {e}",
+        )
+
     if not msg or msg.empty:
         raise HTTPException(status_code=404, detail="Video message not found in Vault")
 
