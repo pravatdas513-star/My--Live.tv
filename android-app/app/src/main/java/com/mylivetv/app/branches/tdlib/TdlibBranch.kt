@@ -46,7 +46,11 @@ class TdlibBranch(private val context: Context) {
 
         val rootDir = File(context.filesDir, "mylivetv_tdlib")
         val mediaDir = File(rootDir, "media")
-        if (!mediaDir.exists()) mediaDir.mkdirs()
+        if (mediaDir.exists()) {
+            clearMediaCacheDir(mediaDir)
+        } else {
+            mediaDir.mkdirs()
+        }
 
         updateStatus("TDLib: starting client...")
         client = Client.create(
@@ -60,6 +64,14 @@ class TdlibBranch(private val context: Context) {
                 updateStatus("TDLib state error: ${res.message}")
             }
         }
+    }
+
+    private fun clearMediaCacheDir(mediaDir: File) {
+        try {
+            mediaDir.listFiles()?.forEach { child ->
+                child.deleteRecursively()
+            }
+        } catch (_: Exception) {}
     }
 
     private fun updateStatus(msg: String) {
@@ -171,6 +183,14 @@ class TdlibBranch(private val context: Context) {
         client?.send(req, null)
     }
 
+    fun deleteFile(fileId: Int) {
+        if (fileId < 0) return
+        val req = TdApi.DeleteFile().apply {
+            this.fileId = fileId
+        }
+        client?.send(req, null)
+    }
+
     fun cancelAllDownloads() {
         activeDownloadFileId = -1
         for (id in trackedFileIds.toList()) {
@@ -186,6 +206,8 @@ class TdlibBranch(private val context: Context) {
         for (id in trackedFileIds.toList()) {
             if (id != fileId) {
                 cancelDownload(id)
+                deleteFile(id)
+                trackedFileIds.remove(id)
             }
         }
         for (latch in activeLatches.toList()) {
@@ -229,6 +251,10 @@ class TdlibBranch(private val context: Context) {
 
     fun close() {
         cancelAllDownloads()
+        for (id in trackedFileIds.toList()) {
+            deleteFile(id)
+        }
+        trackedFileIds.clear()
         client?.send(TdApi.Close(), null)
         client = null
     }
