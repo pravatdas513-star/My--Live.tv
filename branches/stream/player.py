@@ -5,13 +5,27 @@ Rotates across worker bots from BOT_TOKENS to stream full-size Vault videos.
 """
 import asyncio
 import os
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
+import pyrogram.utils
 from pyrogram import Client
 
 from branches.config.settings import get_bot_tokens
 from branches.schedule.clock import get_live_state
+
+
+# Fix Pyrogram's hardcoded MIN_CHANNEL_ID limit for newer -1003... Telegram channels
+def _patched_get_peer_type(peer_id: int) -> str:
+    peer_id_str = str(peer_id)
+    if not peer_id_str.startswith("-"):
+        return "user"
+    if peer_id_str.startswith("-100"):
+        return "channel"
+    return "chat"
+
+
+pyrogram.utils.get_peer_type = _patched_get_peer_type
 
 router = APIRouter(prefix="/api/stream", tags=["stream"])
 
