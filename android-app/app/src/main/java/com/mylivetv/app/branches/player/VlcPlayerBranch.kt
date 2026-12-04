@@ -35,17 +35,43 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
         videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
     }
 
-    fun setErrorListener(onError: (String) -> Unit) {
+    @Volatile
+    private var pendingSeekMs: Long = 0L
+    private var errorListener: ((String) -> Unit)? = null
+
+    init {
         mediaPlayer.setEventListener { event ->
-            if (event.type == MediaPlayer.Event.EncounteredError) {
-                onError("VLC playback error")
+            when (event.type) {
+                MediaPlayer.Event.Playing -> {
+                    val target = pendingSeekMs
+                    if (target > 0L) {
+                        pendingSeekMs = 0L
+                        val current = mediaPlayer.time
+                        if (current < target - 3000L) {
+                            mediaPlayer.time = target
+                        }
+                    }
+                }
+                MediaPlayer.Event.EncounteredError -> {
+                    errorListener?.invoke("VLC playback error")
+                }
             }
         }
     }
 
+    fun setErrorListener(onError: (String) -> Unit) {
+        errorListener = onError
+    }
+
+    fun stopPlayback() {
+        pendingSeekMs = 0L
+        mediaPlayer.stop()
+    }
+
     fun playTdlibStream(tdlibBranch: TdlibBranch, fileId: Int, fileSize: Long, seekSeconds: Long) {
         mediaPlayer.stop()
-        val url = proxy.registerStream(fileId, fileSize)
+        pendingSeekMs = if (seekSeconds > 0L) seekSeconds * 1000L else 0L
+        val url = "${proxy.registerStream(fileId, fileSize)}?t=${System.currentTimeMillis()}"
         val media = Media(libVlc, Uri.parse(url)).apply {
             setHWDecoderEnabled(true, false)
             if (seekSeconds > 0L) {

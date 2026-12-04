@@ -144,7 +144,11 @@ async def _load_pinned_index(token: str) -> None:
 
 async def _save_pinned_index(token: str) -> None:
     try:
-        sent = await asyncio.to_thread(_tg_upload_index_sync, token, clock.SHOW_EPISODES)
+        clean_map = {
+            show: [i for i in ids if i not in DEAD_MESSAGE_IDS]
+            for show, ids in clock.SHOW_EPISODES.items()
+        }
+        sent = await asyncio.to_thread(_tg_upload_index_sync, token, clean_map)
         msg_id = (sent.get("result") or {}).get("message_id")
         if msg_id:
             await asyncio.to_thread(

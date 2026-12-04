@@ -70,6 +70,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         playJob?.cancel()
+        playerBranch.stopPlayback()
+
         playJob = lifecycleScope.launch {
             var liveChannel = channel
             if (!alreadyFresh) {
@@ -88,8 +90,23 @@ class MainActivity : AppCompatActivity() {
             }
 
             val vaultId = liveChannel.vaultId
-            val messageId = liveChannel.messageId
-            if (vaultId == null || messageId == null) {
+            if (vaultId == null) {
+                uiBranch.setStatus("CH ${liveChannel.id}: no active Telegram vault")
+                return@launch
+            }
+
+            val candidates = buildList {
+                if (liveChannel.episodes.isNotEmpty()) {
+                    val startIdx = liveChannel.episodeIndex.coerceIn(0, liveChannel.episodes.lastIndex)
+                    for (offset in liveChannel.episodes.indices) {
+                        add(liveChannel.episodes[(startIdx + offset) % liveChannel.episodes.size])
+                    }
+                } else if (liveChannel.messageId != null) {
+                    add(liveChannel.messageId)
+                }
+            }.distinct()
+
+            if (candidates.isEmpty()) {
                 uiBranch.setStatus("CH ${liveChannel.id}: no active Telegram file")
                 return@launch
             }
@@ -100,13 +117,19 @@ class MainActivity : AppCompatActivity() {
                 uiBranch.setStatus("TDLib failed: ${tdlibBranch.lastState}")
                 return@launch
             }
-            uiBranch.setStatus("Resolving Telegram stream for ${liveChannel.show}...")
-            val videoResult = tdlibBranch.resolveVideo(vaultId, messageId)
-            videoResult.onSuccess { info ->
-                uiBranch.setStatus("LIVE • ${liveChannel.show} (${info.fileSize / (1024 * 1024)} MB)")
-                playerBranch.playTdlibStream(tdlibBranch, info.fileId, info.fileSize, liveChannel.seekSeconds)
-            }.onFailure { err ->
-                uiBranch.setStatus("Stream error: ${err.message}")
+
+            for ((idx, msgId) in candidates.withIndex()) {
+                uiBranch.setStatus("Resolving ${liveChannel.show} (#$msgId)...")
+                val videoResult = tdlibBranch.resolveVideo(vaultId, msgId)
+                if (videoResult.isSuccess) {
+                    val info = videoResult.getOrThrow()
+                    uiBranch.setStatus("LIVE • ${liveChannel.show} (${info.fileSize / (1024 * 1024)} MB)")
+                    playerBranch.playTdlibStream(tdlibBranch, info.fileId, info.fileSize, liveChannel.seekSeconds)
+                    return@launch
+                } else if (idx == candidates.lastIndex) {
+                    val err = videoResult.exceptionOrNull()?.message ?: "resolve error"
+                    uiBranch.setStatus("Stream error: $err")
+                }
             }
         }
     }

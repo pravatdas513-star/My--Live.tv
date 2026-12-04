@@ -13,13 +13,18 @@ data class LiveChannel(
     val nextShow: String,
     val messageId: Long?,
     val vaultId: Long?,
-    val seekSeconds: Long
+    val seekSeconds: Long,
+    val episodes: List<Long> = emptyList(),
+    val episodeIndex: Int = 0
 )
 
 class ScheduleBranch(private val baseUrl: String) {
     suspend fun fetchChannels(): List<LiveChannel> = withContext(Dispatchers.IO) {
-        val conn = (URL("$baseUrl/api/schedule/now").openConnection() as HttpURLConnection).apply {
+        val url = URL("$baseUrl/api/schedule/now?t=${System.currentTimeMillis()}")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-cache")
             connectTimeout = 8000
             readTimeout = 8000
         }
@@ -28,6 +33,15 @@ class ScheduleBranch(private val baseUrl: String) {
             val channels = root.optJSONObject("channels") ?: return@withContext emptyList()
             channels.keys().asSequence().toList().sorted().mapNotNull { key ->
                 val item = channels.optJSONObject(key) ?: return@mapNotNull null
+                val epArray = item.optJSONArray("episodes")
+                val epList = if (epArray != null) {
+                    (0 until epArray.length()).mapNotNull { idx ->
+                        val v = epArray.optLong(idx, -1L)
+                        if (v > 0L) v else null
+                    }
+                } else {
+                    emptyList()
+                }
                 LiveChannel(
                     id = key,
                     name = item.optString("channel_name", "CH $key"),
@@ -35,7 +49,9 @@ class ScheduleBranch(private val baseUrl: String) {
                     nextShow = item.optString("next_show", "—"),
                     messageId = if (item.has("message_id") && !item.isNull("message_id")) item.optLong("message_id") else null,
                     vaultId = if (item.has("vault_id") && !item.isNull("vault_id")) item.optLong("vault_id") else null,
-                    seekSeconds = item.optLong("seek_seconds", 0L)
+                    seekSeconds = item.optLong("seek_seconds", 0L),
+                    episodes = epList,
+                    episodeIndex = item.optInt("episode_index", 0)
                 )
             }
         }
