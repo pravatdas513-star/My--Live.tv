@@ -264,7 +264,7 @@ class ChannelUiBranch(
         if (active != null) {
             nowText.text = "Now: ${active.show}"
             nextText.text = "Next: ${active.nextShow}"
-            overlayTitleText.text = "CH ${active.id} •${active.show}"
+            overlayTitleText.text = "CH ${active.id} • ${active.show}"
         }
 
         channelListLayout.removeAllViews()
@@ -281,4 +281,43 @@ class ChannelUiBranch(
                         if (isSelected) Color.parseColor("#38BDF8") else Color.parseColor("#1E293B")
                     )
                 }
-                layoutParams =
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(10)
+                }
+                setOnClickListener {
+                    selectedChannelId = ch.id
+                    renderChannels(currentChannels, ch.id)
+                    onChannelClick(ch)
+                }
+            }
+
+            val title = TextView(context).apply {
+                text = "CH ${ch.id} • ${ch.name}"
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#38BDF8"))
+            }
+            val show = TextView(context).apply {
+                text = "Now: ${ch.show}"
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                setPadding(0, dp(3), 0, 0)
+            }
+            val next = TextView(context).apply {
+                text = "Next: ${ch.nextShow}"
+                textSize = 13f
+                setTextColor(Color.parseColor("#94A3B8"))
+                setPadding(0, dp(2), 0, 0)
+            }
+
+            card.addView(title)
+            card.addView(show)
+            card.addView(next)
+            channelListLayout.addView(card)
+        }
+    }
+}
