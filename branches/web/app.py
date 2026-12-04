@@ -156,7 +156,7 @@ HTML_PAGE = """<!DOCTYPE html>
     .now-info{display:flex;flex-direction:column;gap:2px}
     .now-title{font-size:1.05rem;font-weight:700}
     .next-title{font-size:.86rem;color:#94a3b8}
-    .status-note{background:#1e293b;color:#cbd5e1;padding:7px 14px;font-size:.8rem;border-top:1px solid #334155}
+    .status-note{background:#1e293b;color:#cbd5e1;padding:7px 14px;font-size:.8rem;border-top:1px solid #334155;word-break:break-word}
     .channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
     .ch-card{background:#111827;border:2px solid #1e293b;border-radius:12px;padding:14px;cursor:pointer;transition:border-color .15s}
     .ch-card.active{border-color:#38bdf8;background:#172554}
@@ -201,13 +201,11 @@ HTML_PAGE = """<!DOCTYPE html>
           <div class="next-title" id="nextTitle">Next: —</div>
         </div>
       </div>
-      <div class="status-note" id="statusNote">Initializing browser-direct Telegram link (0 MB server video)...</div>
+      <div class="status-note" id="statusNote">Starting MyLiveTV...</div>
     </div>
     <div class="channels" id="channelGrid"></div>
   </div>
   <script type="module">
-    import { Client, StorageLocalStorage } from "https://cdn.jsdelivr.net/npm/@mtkruto/browser/esm/mod.js";
-
     let selectedCh = "1", nowData = null, currentKey = "", pendingSeek = 0;
     let needsSeek = false, isSystemSeeking = false, lastValidTime = 0;
     let deferredPrompt = null, hideTimer = null;
@@ -227,27 +225,56 @@ HTML_PAGE = """<!DOCTYPE html>
       statusNote.textContent = msg;
     }
 
+    window.addEventListener('error', (e) => setNote('JS Error: ' + (e.message || e.error)));
+    window.addEventListener('unhandledrejection', (e) => setNote('Async Error: ' + String(e.reason)));
+
+    async function loadMtkruto() {
+      const urls = [
+        "https://cdn.jsdelivr.net/npm/@mtkruto/browser@0.223.0/esm/mod.js",
+        "https://esm.sh/@mtkruto/browser@0.223.0"
+      ];
+      let lastErr = null;
+      for (const u of urls) {
+        try {
+          setNote('Loading MTKruto engine...');
+          return await import(u);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw new Error('MTKruto CDN load failed: ' + String(lastErr));
+    }
+
     async function ensureServiceWorker() {
       if (!('serviceWorker' in navigator)) {
         setNote('Browser does not support Service Workers for direct streaming.');
         return false;
       }
-      await navigator.serviceWorker.register('/sw.js');
-      await navigator.serviceWorker.ready;
-      if (!navigator.serviceWorker.controller) {
-        await new Promise((res) => {
-          navigator.serviceWorker.addEventListener('controllerchange', res, { once: true });
-          setTimeout(res, 1500);
-        });
+      try {
+        await navigator.serviceWorker.register('/sw.js');
+        await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((res) => setTimeout(res, 2500))
+        ]);
+        if (!navigator.serviceWorker.controller) {
+          await new Promise((res) => {
+            navigator.serviceWorker.addEventListener('controllerchange', res, { once: true });
+            setTimeout(res, 1500);
+          });
+        }
+        swReady = true;
+        return true;
+      } catch (err) {
+        setNote('Service Worker error: ' + String(err));
+        return false;
       }
-      swReady = true;
-      return true;
     }
 
     async function getTgClient() {
       if (tgClient) return tgClient;
       if (tgReadyPromise) return tgReadyPromise;
       tgReadyPromise = (async () => {
+        const { Client, StorageLocalStorage } = await loadMtkruto();
         setNote('Fetching stream config...');
         const res = await fetch('/api/stream/config');
         if (!res.ok) throw new Error(`Config HTTP ${res.status}`);
@@ -494,6 +521,7 @@ HTML_PAGE = """<!DOCTYPE html>
 
     async function refresh() {
       try {
+        setNote('Loading channel schedule...');
         const res = await fetch('/api/schedule/now');
         nowData = await res.json();
         render();
@@ -502,11 +530,8 @@ HTML_PAGE = """<!DOCTYPE html>
       }
     }
 
-    (async () => {
-      await ensureServiceWorker();
-      await refresh();
-      setInterval(refresh, 30000);
-    })();
+    refresh();
+    setInterval(refresh, 30000);
   </script>
 </body>
 </html>
