@@ -15,6 +15,8 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         )
+        isClickable = false
+        isFocusable = false
     }
 
     private val proxy = TdlibHttpProxy(tdlibBranch)
@@ -28,7 +30,9 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
         )
     )
     private val mediaPlayer = MediaPlayer(libVlc).apply {
-        attachViews(playerView, null, false, false)
+        // useTextureView = true keeps video clipped inside the 16:9 container
+        attachViews(playerView, null, false, true)
+        videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
     }
 
     fun setErrorListener(onError: (String) -> Unit) {
