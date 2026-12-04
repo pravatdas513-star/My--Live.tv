@@ -17,6 +17,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tdlibBranch: TdlibBranch
     private lateinit var uiBranch: ChannelUiBranch
     private var playJob: Job? = null
+    private var hasCreds: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,7 +30,7 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(uiBranch.rootView)
 
-        val hasCreds = BuildConfig.TG_API_ID != 0 &&
+        hasCreds = BuildConfig.TG_API_ID != 0 &&
             BuildConfig.TG_API_HASH.isNotBlank() &&
             BuildConfig.TG_BOT_TOKEN.isNotBlank()
 
@@ -42,7 +43,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { uiBranch.setStatus(status) }
             }
         } else {
-            uiBranch.setStatus("Missing TG_API_ID / TG_API_HASH / TG_BOT_TOKEN in GitHub Secrets")
+            uiBranch.setStatus("Missing GitHub Secrets: TG_API_ID / TG_API_HASH / TG_BOT_TOKEN")
         }
 
         lifecycleScope.launch {
@@ -57,6 +58,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onChannelTapped(channel: LiveChannel) {
+        if (!hasCreds) {
+            uiBranch.setStatus("Missing GitHub Secrets: TG_API_ID / TG_API_HASH / TG_BOT_TOKEN")
+            return
+        }
+
         playJob?.cancel()
         val vaultId = channel.vaultId
         val messageId = channel.messageId
@@ -66,10 +72,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         playJob = lifecycleScope.launch {
-            uiBranch.setStatus("Connecting TDLib for CH ${channel.id}...")
-            val ready = tdlibBranch.awaitReady()
+            uiBranch.setStatus("Connecting TDLib for CH ${channel.id}... (${tdlibBranch.lastState})")
+            val ready = tdlibBranch.awaitReady(15_000L)
             if (!ready) {
-                uiBranch.setStatus("TDLib authentication failed")
+                uiBranch.setStatus("TDLib failed: ${tdlibBranch.lastState}")
                 return@launch
             }
             uiBranch.setStatus("Resolving Telegram stream for ${channel.show}...")

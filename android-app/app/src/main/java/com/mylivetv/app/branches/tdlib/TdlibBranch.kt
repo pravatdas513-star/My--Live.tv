@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
@@ -21,6 +22,9 @@ class TdlibBranch(private val context: Context) {
     private var apiHash: String = ""
     private var botToken: String = ""
     private var statusCallback: ((String) -> Unit)? = null
+    @Volatile
+    var lastState: String = "not started"
+        private set
 
     fun start(apiId: Int, apiHash: String, botToken: String, onStatus: (String) -> Unit) {
         if (client != null) return
@@ -33,19 +37,30 @@ class TdlibBranch(private val context: Context) {
         val mediaDir = File(rootDir, "media")
         if (!mediaDir.exists()) mediaDir.mkdirs()
 
+        updateStatus("TDLib: starting client...")
         client = Client.create(
             { obj -> handleUpdate(obj, rootDir.absolutePath, mediaDir.absolutePath) },
-            { e -> onStatus("TDLib update error: ${e.message}") },
-            { e -> onStatus("TDLib error: ${e.message}") }
+            { e -> updateStatus("TDLib update error: ${e.message}") },
+            { e -> updateStatus("TDLib error: ${e.message}") }
         )
         client?.send(TdApi.SetLogVerbosityLevel(1), null)
+        client?.send(TdApi.GetAuthorizationState()) { res ->
+            if (res is TdApi.Error) {
+                updateStatus("TDLib state error: ${res.message}")
+            }
+        }
+    }
+
+    private fun updateStatus(msg: String) {
+        lastState = msg
+        statusCallback?.invoke(msg)
     }
 
     private fun handleUpdate(obj: TdApi.Object, dbDir: String, filesDir: String) {
         if (obj !is TdApi.UpdateAuthorizationState) return
-        when (obj.authorizationState) {
+        when (val state = obj.authorizationState) {
             is TdApi.AuthorizationStateWaitTdlibParameters -> {
-                statusCallback?.invoke("TDLib: setting parameters...")
+                updateStatus("TDLib: setting parameters...")
                 val params = TdApi.SetTdlibParameters().apply {
                     useTestDc = false
                     databaseDirectory = dbDir
@@ -62,28 +77,38 @@ class TdlibBranch(private val context: Context) {
                     systemVersion = Build.VERSION.RELEASE ?: "14"
                     applicationVersion = "1.0"
                 }
-                client?.send(params, null)
+                client?.send(params) { res ->
+                    if (res is TdApi.Error) {
+                        updateStatus("TDLib params error: ${res.message}")
+                        if (!readyDeferred.isCompleted) readyDeferred.complete(false)
+                    }
+                }
             }
             is TdApi.AuthorizationStateWaitPhoneNumber -> {
-                statusCallback?.invoke("TDLib: authenticating bot...")
+                updateStatus("TDLib: authenticating bot...")
                 val auth = TdApi.CheckAuthenticationBotToken().apply {
                     token = botToken
                 }
                 client?.send(auth) { res ->
                     if (res is TdApi.Error) {
-                        statusCallback?.invoke("TDLib auth error: ${res.message}")
+                        updateStatus("TDLib auth error: ${res.message}")
                         if (!readyDeferred.isCompleted) readyDeferred.complete(false)
                     }
                 }
             }
             is TdApi.AuthorizationStateReady -> {
-                statusCallback?.invoke("TDLib: connected")
+                updateStatus("TDLib: connected")
                 if (!readyDeferred.isCompleted) readyDeferred.complete(true)
+            }
+            else -> {
+                updateStatus("TDLib state: ${state.javaClass.simpleName}")
             }
         }
     }
 
-    suspend fun awaitReady(): Boolean = readyDeferred.await()
+    suspend fun awaitReady(timeoutMs: Long = 15_000L): Boolean {
+        return withTimeoutOrNull(timeoutMs) { readyDeferred.await() } ?: false
+    }
 
     private suspend fun sendSuspend(query: TdApi.Function<*>): TdApi.Object =
         suspendCancellableCoroutine { cont ->
