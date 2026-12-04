@@ -1,13 +1,14 @@
 """
 BRANCH: stream
-MTProto (Pyrogram) video streaming endpoint with HTTP Range support.
-Rotates across worker bots from BOT_TOKENS to stream full-size Vault videos.
+MTProto (Pyrogram) video streaming endpoint with HTTP Range support
+and on-the-fly multi-audio track switching via ffmpeg (-c:v copy).
 """
 import asyncio
 import os
-from typing import List, Optional, Tuple
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
+import re
+from typing import Dict, List, Optional, Tuple
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 import pyrogram.utils
 from pyrogram import Client
 
@@ -36,6 +37,34 @@ _clients: List[Client] = []
 _init_lock = asyncio.Lock()
 _rr_index = 0
 _init_errors: List[str] = []
+_tracks_cache: Dict[Tuple[int, int], List[Dict[str, object]]] = {}
+
+LANG_NAMES = {
+    "hin": "Hindi", "hi": "Hindi",
+    "eng": "English", "en": "English",
+    "tam": "Tamil", "ta": "Tamil",
+    "tel": "Telugu", "te": "Telugu",
+    "jpn": "Japanese", "ja": "Japanese",
+    "ben": "Bengali", "bn": "Bengali",
+    "mar": "Marathi", "mr": "Marathi",
+    "mal": "Malayalam", "ml": "Malayalam",
+    "kan": "Kannada", "kn": "Kannada",
+    "kor": "Korean", "ko": "Korean",
+    "und": "Default",
+}
+
+
+def _get_ffmpeg_bin() -> Optional[str]:
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def _local_stream_url(channel_id: int) -> str:
+    port = os.getenv("PORT", "10000")
+    return f"http://127.0.0.1:{port}/api/stream/{channel_id}?raw=1"
 
 
 async def _get_client() -> Client:
@@ -160,11 +189,130 @@ async def _stream_message(vault_id: int, message_id: int, request: Request) -> S
     return StreamingResponse(body_iter(), status_code=200, media_type=mime_type, headers=headers)
 
 
+def _parse_audio_tracks(stderr_text: str) -> List[Dict[str, object]]:
+    tracks: List[Dict[str, object]] = []
+    lines = stderr_text.splitlines()
+    audio_idx = 0
+    for i, line in enumerate(lines):
+        m = re.search(r"Stream #0:\d+(?:\(([^)]+)\))?.*?: Audio:", line)
+        if not m:
+            continue
+        lang_code = (m.group(1) or "und").strip().lower()
+        base_label = LANG_NAMES.get(lang_code, lang_code.upper())
+        title = ""
+        for j in range(i + 1, min(i + 6, len(lines))):
+            if "Stream #" in lines[j]:
+                break
+            tm = re.search(r"title\s*:\s*(.+)", lines[j], re.IGNORECASE)
+            if tm:
+                title = tm.group(1).strip()
+                break
+        if title and title.lower() not in (base_label.lower(), "stereo", "aac"):
+            label = title if base_label == "Default" else f"{base_label} ({title})"
+        else:
+            label = base_label if base_label != "Default" else f"Track {audio_idx + 1}"
+        tracks.append({"index": audio_idx, "lang": lang_code, "label": label})
+        audio_idx += 1
+    return tracks
+
+
+@router.get("/{channel_id}/tracks")
+async def get_channel_tracks(channel_id: int):
+    state = get_live_state(channel_id)
+    msg_id = state.get("message_id")
+    vault_id = state.get("vault_id")
+    if not msg_id or not vault_id:
+        return JSONResponse(content={"audio": []})
+
+    cache_key = (int(vault_id), int(msg_id))
+    if cache_key in _tracks_cache:
+        return JSONResponse(content={"audio": _tracks_cache[cache_key]})
+
+    ffmpeg_bin = _get_ffmpeg_bin()
+    if not ffmpeg_bin:
+        return JSONResponse(content={"audio": []})
+
+    url = _local_stream_url(channel_id)
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            ffmpeg_bin, "-hide_banner", "-i", url,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=15)
+        tracks = _parse_audio_tracks(stderr_bytes.decode("utf-8", errors="replace"))
+        if tracks:
+            _tracks_cache[cache_key] = tracks
+        return JSONResponse(content={"audio": tracks})
+    except Exception:
+        return JSONResponse(content={"audio": []})
+
+
+async def _stream_remuxed_audio(channel_id: int, audio_idx: int, seek_sec: int) -> StreamingResponse:
+    ffmpeg_bin = _get_ffmpeg_bin()
+    if not ffmpeg_bin:
+        raise HTTPException(status_code=503, detail="ffmpeg not available for audio switching")
+
+    url = _local_stream_url(channel_id)
+    cmd = [ffmpeg_bin, "-hide_banner", "-loglevel", "error"]
+    if seek_sec > 0:
+        cmd += ["-ss", str(seek_sec)]
+    cmd += [
+        "-i", url,
+        "-map", "0:v:0",
+        "-map", f"0:a:{audio_idx}",
+        "-c:v", "copy",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-f", "mp4",
+        "pipe:1",
+    ]
+
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+
+    async def gen():
+        try:
+            while True:
+                chunk = await proc.stdout.read(65536)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                await proc.wait()
+
+    return StreamingResponse(
+        gen(),
+        status_code=200,
+        media_type="video/mp4",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get("/{channel_id}")
-async def stream_live_channel(channel_id: int, request: Request):
+async def stream_live_channel(
+    channel_id: int,
+    request: Request,
+    audio: Optional[int] = Query(default=None, ge=0),
+    ss: int = Query(default=0, ge=0),
+    raw: int = Query(default=0),
+):
     state = get_live_state(channel_id)
     msg_id = state.get("message_id")
     vault_id = state.get("vault_id")
     if not msg_id or not vault_id:
         raise HTTPException(status_code=404, detail=f"No episodes linked yet for {state.get('show')}")
+
+    if raw == 0 and audio is not None and audio > 0:
+        return await _stream_remuxed_audio(channel_id, audio, ss)
+
     return await _stream_message(int(vault_id), int(msg_id), request)

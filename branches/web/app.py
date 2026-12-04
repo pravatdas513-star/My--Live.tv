@@ -1,6 +1,6 @@
 """
 BRANCH: web
-Minimalist MyLiveTV PWA: scrub-locked Live TV player with inside-screen overlay controls and true fullscreen.
+Minimalist MyLiveTV PWA: scrub-locked Live TV player with inside-screen overlay controls, true fullscreen, and server-side multi-audio switching.
 """
 import struct
 import zlib
@@ -167,8 +167,8 @@ HTML_PAGE = """<!DOCTYPE html>
   </div>
   <script>
     let selectedCh = "1", nowData = null, currentKey = "", pendingSeek = 0;
-    let needsSeek = false, isSystemSeeking = false, lastValidTime = 0;
-    let deferredPrompt = null, activeAudioIdx = 0, activeSubIdx = -1, hideTimer = null;
+    let needsSeek = false, isSystemSeeking = false, lastValidTime = 0, remuxBaseOffset = 0;
+    let deferredPrompt = null, serverAudioTracks = [], activeAudioIdx = 0, activeSubIdx = -1, hideTimer = null;
 
     const player = document.getElementById('tvPlayer');
     const videoStage = document.getElementById('videoStage');
@@ -206,10 +206,31 @@ HTML_PAGE = """<!DOCTYPE html>
       clearTimeout(window._tNote);
       window._tNote = setTimeout(() => { trackMsg.style.display = 'none'; }, 4000);
     }
+
     function resetTrackButtons() {
-      activeAudioIdx = 0; activeSubIdx = -1;
-      langBtn.textContent = 'Audio: Default'; subBtn.textContent = 'CC: Off';
+      activeSubIdx = -1;
+      subBtn.textContent = 'CC: Off';
+      if (serverAudioTracks.length > 0 && serverAudioTracks[activeAudioIdx]) {
+        langBtn.textContent = `Audio: ${serverAudioTracks[activeAudioIdx].label}`;
+      } else {
+        langBtn.textContent = 'Audio: Default';
+      }
     }
+
+    async function fetchServerTracks(cid, msgId) {
+      serverAudioTracks = [];
+      activeAudioIdx = 0;
+      langBtn.textContent = 'Audio: Loading...';
+      try {
+        const res = await fetch(`/api/stream/${cid}/tracks?m=${msgId}`);
+        const data = await res.json();
+        serverAudioTracks = Array.isArray(data.audio) ? data.audio : [];
+      } catch (_) {
+        serverAudioTracks = [];
+      }
+      resetTrackButtons();
+    }
+
     function updatePlayMuteUI() {
       const paused = player.paused;
       playBtn.textContent = paused ? 'Play' : 'Pause';
@@ -291,13 +312,36 @@ HTML_PAGE = """<!DOCTYPE html>
     });
 
     langBtn.addEventListener('click', () => {
-      const tracks = player.audioTracks;
-      if (!tracks || tracks.length <= 1) { showTrackNote('Only 1 audio track exposed by browser for this video.'); return; }
-      activeAudioIdx = (activeAudioIdx + 1) % tracks.length;
-      for (let i = 0; i < tracks.length; i++) tracks[i].enabled = (i === activeAudioIdx);
-      const label = tracks[activeAudioIdx].label || tracks[activeAudioIdx].language || `Track ${activeAudioIdx + 1}`;
-      langBtn.textContent = `Audio: ${label}`; showTrackNote(`Switched audio to ${label}`);
+      if (!serverAudioTracks || serverAudioTracks.length <= 1) {
+        showTrackNote('This episode only has 1 audio track.');
+        return;
+      }
+      const active = nowData && nowData.channels ? nowData.channels[selectedCh] : null;
+      if (!active || !active.message_id) return;
+
+      const currentPos = Math.floor(remuxBaseOffset + (player.currentTime || 0));
+      activeAudioIdx = (activeAudioIdx + 1) % serverAudioTracks.length;
+      const track = serverAudioTracks[activeAudioIdx];
+      langBtn.textContent = `Audio: ${track.label}`;
+      showTrackNote(`Switching audio to ${track.label} (~2-3s)...`);
+
+      if (activeAudioIdx === 0) {
+        remuxBaseOffset = 0;
+        pendingSeek = currentPos;
+        needsSeek = pendingSeek > 0;
+        lastValidTime = 0;
+        player.src = `/api/stream/${selectedCh}?m=${active.message_id}`;
+      } else {
+        remuxBaseOffset = currentPos;
+        pendingSeek = 0;
+        needsSeek = false;
+        lastValidTime = 0;
+        player.src = `/api/stream/${selectedCh}?m=${active.message_id}&audio=${track.index}&ss=${currentPos}`;
+      }
+      player.load();
+      player.play().catch(() => {});
     });
+
     subBtn.addEventListener('click', () => {
       const tracks = player.textTracks;
       if (!tracks || tracks.length === 0) { showTrackNote('No subtitle tracks exposed by browser for this video.'); return; }
@@ -310,17 +354,19 @@ HTML_PAGE = """<!DOCTYPE html>
       }
     });
 
-    player.addEventListener('loadedmetadata', () => { resetTrackButtons(); applyLiveSeek(); player.play().catch(() => {}); updatePlayMuteUI(); });
+    player.addEventListener('loadedmetadata', () => { applyLiveSeek(); player.play().catch(() => {}); updatePlayMuteUI(); });
     player.addEventListener('canplay', () => { if (needsSeek) { applyLiveSeek(); needsSeek = false; } });
 
     function loadStream(cid, ch) {
       const key = `${cid}:${ch.message_id || 'none'}`;
       if (key === currentKey) return;
       currentKey = key;
+      remuxBaseOffset = 0;
       if (!ch.message_id) { needsSeek = false; player.removeAttribute('src'); player.load(); return; }
       pendingSeek = ch.seek_seconds || 0; needsSeek = pendingSeek > 0; lastValidTime = 0;
       player.src = `/api/stream/${cid}?m=${ch.message_id}`;
       player.load();
+      fetchServerTracks(cid, ch.message_id);
     }
     function render() {
       if (!nowData) return;
