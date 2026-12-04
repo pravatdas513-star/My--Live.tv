@@ -1,6 +1,6 @@
 """
 BRANCH: web
-Minimalist MyLiveTV PWA: scrub-locked Live TV player, Audio/CC controls, Install button, 3-channel switcher.
+Minimalist MyLiveTV PWA: scrub-locked Live TV player with inside-screen overlay controls and true fullscreen.
 """
 import struct
 import zlib
@@ -92,10 +92,20 @@ HTML_PAGE = """<!DOCTYPE html>
     #installBtn{background:#38bdf8;color:#0b1120;border:none;padding:8px 15px;border-radius:8px;font-weight:700;font-size:.88rem;cursor:pointer}
     .container{max-width:900px;margin:16px auto;padding:0 14px}
     .player-wrap{background:#000;border:1px solid #1e293b;border-radius:12px;overflow:hidden;margin-bottom:16px}
-    video{width:100%;aspect-ratio:16/9;display:block;background:#000;cursor:pointer}
-    .live-controls{background:#0b1120;border-top:1px solid #1e293b;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
-    .live-left,.live-right{display:flex;align-items:center;gap:8px}
-    .live-badge{display:inline-flex;align-items:center;gap:6px;background:#dc2626;color:#fff;font-size:.74rem;font-weight:800;letter-spacing:.04em;padding:4px 8px;border-radius:6px;user-select:none}
+    .video-stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden;user-select:none}
+    .video-stage:fullscreen,.video-stage:-webkit-full-screen{width:100vw;height:100vh;aspect-ratio:auto;display:flex;align-items:center;justify-content:center;background:#000}
+    video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+    .video-overlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:12px 14px;background:linear-gradient(180deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,0) 28%,rgba(0,0,0,0) 68%,rgba(0,0,0,.72) 100%);opacity:1;transition:opacity .25s ease;pointer-events:none}
+    .video-stage.hide-ui .video-overlay{opacity:0}
+    .video-stage.hide-ui{cursor:none}
+    .ov-top,.ov-bottom{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .ov-center{display:flex;justify-content:center;align-items:center}
+    .center-play{pointer-events:auto;width:58px;height:58px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(15,23,42,.68);color:#fff;font-size:1.35rem;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px)}
+    .center-play:hover{background:rgba(56,189,248,.85);color:#0b1120;border-color:#38bdf8}
+    .live-badge{display:inline-flex;align-items:center;gap:6px;background:#dc2626;color:#fff;font-size:.74rem;font-weight:800;letter-spacing:.04em;padding:4px 9px;border-radius:6px}
+    .ov-left,.ov-right{display:flex;align-items:center;gap:8px;pointer-events:auto}
+    .ov-btn{background:rgba(15,23,42,.72);color:#f8fafc;border:1px solid rgba(255,255,255,.25);padding:6px 11px;border-radius:8px;font-size:.82rem;font-weight:600;cursor:pointer;backdrop-filter:blur(4px)}
+    .ov-btn:hover{border-color:#38bdf8;color:#38bdf8}
     .now-bar{background:#0f172a;border-top:1px solid #1e293b;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
     .now-info{display:flex;flex-direction:column;gap:2px}
     .now-title{font-size:1.05rem;font-weight:700}
@@ -120,16 +130,25 @@ HTML_PAGE = """<!DOCTYPE html>
   </header>
   <div class="container">
     <div class="install-tip" id="installTip"></div>
-    <div class="player-wrap" id="playerWrap">
-      <video id="tvPlayer" autoplay playsinline disablePictureInPicture oncontextmenu="return false;"></video>
-      <div class="live-controls">
-        <div class="live-left">
-          <span class="live-badge">● LIVE</span>
-          <button class="track-btn" id="playBtn">Play</button>
-          <button class="track-btn" id="muteBtn">Mute</button>
-        </div>
-        <div class="live-right">
-          <button class="track-btn" id="fsBtn">Fullscreen</button>
+    <div class="player-wrap">
+      <div class="video-stage" id="videoStage">
+        <video id="tvPlayer" autoplay playsinline disablePictureInPicture oncontextmenu="return false;"></video>
+        <div class="video-overlay" id="videoOverlay">
+          <div class="ov-top">
+            <span class="live-badge">● LIVE</span>
+          </div>
+          <div class="ov-center">
+            <button class="center-play" id="centerPlayBtn" aria-label="Play or Pause">▶</button>
+          </div>
+          <div class="ov-bottom">
+            <div class="ov-left">
+              <button class="ov-btn" id="playBtn">Play</button>
+              <button class="ov-btn" id="muteBtn">Mute</button>
+            </div>
+            <div class="ov-right">
+              <button class="ov-btn" id="fsBtn">⛶ Fullscreen</button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="now-bar">
@@ -149,10 +168,11 @@ HTML_PAGE = """<!DOCTYPE html>
   <script>
     let selectedCh = "1", nowData = null, currentKey = "", pendingSeek = 0;
     let needsSeek = false, isSystemSeeking = false, lastValidTime = 0;
-    let deferredPrompt = null, activeAudioIdx = 0, activeSubIdx = -1;
+    let deferredPrompt = null, activeAudioIdx = 0, activeSubIdx = -1, hideTimer = null;
 
     const player = document.getElementById('tvPlayer');
-    const playerWrap = document.getElementById('playerWrap');
+    const videoStage = document.getElementById('videoStage');
+    const centerPlayBtn = document.getElementById('centerPlayBtn');
     const playBtn = document.getElementById('playBtn');
     const muteBtn = document.getElementById('muteBtn');
     const fsBtn = document.getElementById('fsBtn');
@@ -173,6 +193,14 @@ HTML_PAGE = """<!DOCTYPE html>
       else { tip.textContent = 'Tap your browser menu (⋮ or Share) and select "Install app" or "Add to Home screen".'; tip.style.display = 'block'; }
     });
 
+    function showControls() {
+      videoStage.classList.remove('hide-ui');
+      clearTimeout(hideTimer);
+      if (!player.paused) {
+        hideTimer = setTimeout(() => { videoStage.classList.add('hide-ui'); }, 3000);
+      }
+    }
+
     function showTrackNote(msg) {
       trackMsg.textContent = msg; trackMsg.style.display = 'block';
       clearTimeout(window._tNote);
@@ -183,21 +211,58 @@ HTML_PAGE = """<!DOCTYPE html>
       langBtn.textContent = 'Audio: Default'; subBtn.textContent = 'CC: Off';
     }
     function updatePlayMuteUI() {
-      playBtn.textContent = player.paused ? 'Play' : 'Pause';
+      const paused = player.paused;
+      playBtn.textContent = paused ? 'Play' : 'Pause';
+      centerPlayBtn.textContent = paused ? '▶' : '❚❚';
       muteBtn.textContent = player.muted ? 'Unmute' : 'Mute';
+      if (paused) { clearTimeout(hideTimer); videoStage.classList.remove('hide-ui'); }
+      else showControls();
     }
-    function togglePlay() {
+    function togglePlay(e) {
+      if (e) e.stopPropagation();
       if (player.paused) player.play().catch(() => {}); else player.pause();
+      showControls();
     }
 
-    playBtn.addEventListener('click', togglePlay);
-    player.addEventListener('click', togglePlay);
-    muteBtn.addEventListener('click', () => { player.muted = !player.muted; updatePlayMuteUI(); });
-    fsBtn.addEventListener('click', () => {
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      else if (playerWrap.requestFullscreen) playerWrap.requestFullscreen().catch(() => {});
-      else if (player.webkitEnterFullscreen) player.webkitEnterFullscreen();
+    videoStage.addEventListener('mousemove', showControls);
+    videoStage.addEventListener('click', () => {
+      if (videoStage.classList.contains('hide-ui')) showControls();
+      else togglePlay();
     });
+    playBtn.addEventListener('click', togglePlay);
+    centerPlayBtn.addEventListener('click', togglePlay);
+    muteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      player.muted = !player.muted;
+      updatePlayMuteUI();
+      showControls();
+    });
+
+    async function toggleFullscreen(e) {
+      if (e) e.stopPropagation();
+      const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      try {
+        if (isFs) {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+          if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (_) {} }
+        } else {
+          if (videoStage.requestFullscreen) await videoStage.requestFullscreen();
+          else if (videoStage.webkitRequestFullscreen) videoStage.webkitRequestFullscreen();
+          else if (player.webkitEnterFullscreen) player.webkitEnterFullscreen();
+          if (screen.orientation && screen.orientation.lock) { try { await screen.orientation.lock('landscape'); } catch (_) {} }
+        }
+      } catch (_) {}
+      showControls();
+    }
+
+    fsBtn.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', () => {
+      const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      fsBtn.textContent = isFs ? '✕ Exit' : '⛶ Fullscreen';
+      showControls();
+    });
+
     player.addEventListener('play', updatePlayMuteUI);
     player.addEventListener('pause', updatePlayMuteUI);
     player.addEventListener('volumechange', updatePlayMuteUI);
