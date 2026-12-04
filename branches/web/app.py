@@ -1,6 +1,7 @@
 """
 BRANCH: web
-Minimalist MyLiveTV PWA: scrub-locked Live TV player with inside-screen overlay controls, true fullscreen, and server-side multi-audio dropdown.
+Minimalist MyLiveTV PWA: 100% Browser-Direct Telegram streaming (0 MB Render video bandwidth),
+scrub-locked Live TV player with inside-screen overlay controls and true fullscreen.
 """
 import struct
 import zlib
@@ -66,13 +67,57 @@ async def pwa_manifest():
 
 @router.get("/sw.js")
 async def service_worker():
-    js = (
-        "self.addEventListener('install',()=>self.skipWaiting());"
-        "self.addEventListener('activate',e=>e.waitUntil(clients.claim()));"
-        "self.addEventListener('fetch',e=>{if(e.request.url.includes('/api/'))return;"
-        "e.respondWith(fetch(e.request,{cache:'no-store'}).catch(()=>caches.match(e.request)));});"
-    )
-    return Response(content=js, media_type="application/javascript", headers={"Cache-Control": "no-store"})
+    js = """
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (url.pathname.startsWith('/direct-stream/')) {
+    e.respondWith(handleDirectStream(e.request, url));
+    return;
+  }
+  if (url.pathname.startsWith('/api/')) return;
+  e.respondWith(fetch(e.request, { cache: 'no-store' }).catch(() => caches.match(e.request)));
+});
+
+async function handleDirectStream(request, url) {
+  const parts = url.pathname.split('/').filter(Boolean);
+  const vaultId = Number(parts[1]);
+  const msgId = Number(parts[2]);
+  const rangeHeader = request.headers.get('range') || 'bytes=0-';
+
+  const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const client = allClients[0];
+  if (!client) {
+    return new Response('No active player window', { status: 503 });
+  }
+
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (ev) => {
+      const data = ev.data;
+      if (!data || data.error) {
+        resolve(new Response(data ? data.error : 'Stream error', { status: 502 }));
+        return;
+      }
+      const headers = {
+        'Content-Type': data.mimeType || 'video/mp4',
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(data.chunk.byteLength),
+        'Content-Range': `bytes ${data.start}-${data.end}/${data.fileSize}`,
+        'Cache-Control': 'no-store',
+      };
+      resolve(new Response(data.chunk, { status: 206, headers }));
+    };
+    client.postMessage(
+      { type: 'FETCH_TG_RANGE', vaultId, msgId, rangeHeader },
+      [channel.port2]
+    );
+  });
+}
+"""
+    return Response(content=js.strip(), media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -103,6 +148,7 @@ HTML_PAGE = """<!DOCTYPE html>
     .center-play{pointer-events:auto;width:58px;height:58px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(15,23,42,.68);color:#fff;font-size:1.35rem;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px)}
     .center-play:hover{background:rgba(56,189,248,.85);color:#0b1120;border-color:#38bdf8}
     .live-badge{display:inline-flex;align-items:center;gap:6px;background:#dc2626;color:#fff;font-size:.74rem;font-weight:800;letter-spacing:.04em;padding:4px 9px;border-radius:6px}
+    .p2p-badge{background:rgba(16,185,129,.22);border:1px solid #10b981;color:#6ee7b7;font-size:.72rem;font-weight:700;padding:3px 8px;border-radius:6px}
     .ov-left,.ov-right{display:flex;align-items:center;gap:8px;pointer-events:auto}
     .ov-btn{background:rgba(15,23,42,.72);color:#f8fafc;border:1px solid rgba(255,255,255,.25);padding:6px 11px;border-radius:8px;font-size:.82rem;font-weight:600;cursor:pointer;backdrop-filter:blur(4px)}
     .ov-btn:hover{border-color:#38bdf8;color:#38bdf8}
@@ -110,11 +156,7 @@ HTML_PAGE = """<!DOCTYPE html>
     .now-info{display:flex;flex-direction:column;gap:2px}
     .now-title{font-size:1.05rem;font-weight:700}
     .next-title{font-size:.86rem;color:#94a3b8}
-    .track-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-    .track-btn,.track-select{background:#1e293b;color:#f8fafc;border:1px solid #334155;padding:6px 12px;border-radius:8px;font-size:.82rem;font-weight:600;cursor:pointer;outline:none}
-    .track-btn:hover,.track-select:hover,.track-select:focus{border-color:#38bdf8;color:#38bdf8}
-    .track-select option{background:#0f172a;color:#f8fafc}
-    .track-msg{display:none;background:#1e293b;color:#cbd5e1;padding:8px 14px;font-size:.82rem;border-top:1px solid #334155}
+    .status-note{background:#1e293b;color:#cbd5e1;padding:7px 14px;font-size:.8rem;border-top:1px solid #334155}
     .channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
     .ch-card{background:#111827;border:2px solid #1e293b;border-radius:12px;padding:14px;cursor:pointer;transition:border-color .15s}
     .ch-card.active{border-color:#38bdf8;background:#172554}
@@ -137,6 +179,7 @@ HTML_PAGE = """<!DOCTYPE html>
         <div class="video-overlay" id="videoOverlay">
           <div class="ov-top">
             <span class="live-badge">● LIVE</span>
+            <span class="p2p-badge" id="p2pStatus">Connecting Direct...</span>
           </div>
           <div class="ov-center">
             <button class="center-play" id="centerPlayBtn" aria-label="Play or Pause">▶</button>
@@ -157,21 +200,19 @@ HTML_PAGE = """<!DOCTYPE html>
           <div class="now-title" id="nowTitle">Now: Loading...</div>
           <div class="next-title" id="nextTitle">Next: —</div>
         </div>
-        <div class="track-controls">
-          <select class="track-select" id="langSelect" aria-label="Audio Language">
-            <option value="0">Audio: Default</option>
-          </select>
-          <button class="track-btn" id="subBtn">CC: Off</button>
-        </div>
       </div>
-      <div class="track-msg" id="trackMsg"></div>
+      <div class="status-note" id="statusNote">Initializing browser-direct Telegram link (0 MB server video)...</div>
     </div>
     <div class="channels" id="channelGrid"></div>
   </div>
-  <script>
+  <script type="module">
+    import { Client, StorageLocalStorage } from "https://cdn.jsdelivr.net/npm/@mtkruto/browser/esm/mod.js";
+
     let selectedCh = "1", nowData = null, currentKey = "", pendingSeek = 0;
-    let needsSeek = false, isSystemSeeking = false, lastValidTime = 0, remuxBaseOffset = 0;
-    let deferredPrompt = null, serverAudioTracks = [], activeAudioIdx = 0, activeSubIdx = -1, hideTimer = null;
+    let needsSeek = false, isSystemSeeking = false, lastValidTime = 0;
+    let deferredPrompt = null, hideTimer = null;
+    let tgClient = null, tgReadyPromise = null, swReady = false;
+    const mediaCache = new Map();
 
     const player = document.getElementById('tvPlayer');
     const videoStage = document.getElementById('videoStage');
@@ -179,11 +220,120 @@ HTML_PAGE = """<!DOCTYPE html>
     const playBtn = document.getElementById('playBtn');
     const muteBtn = document.getElementById('muteBtn');
     const fsBtn = document.getElementById('fsBtn');
-    const langSelect = document.getElementById('langSelect');
-    const subBtn = document.getElementById('subBtn');
-    const trackMsg = document.getElementById('trackMsg');
+    const p2pStatus = document.getElementById('p2pStatus');
+    const statusNote = document.getElementById('statusNote');
 
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    function setNote(msg) {
+      statusNote.textContent = msg;
+    }
+
+    async function ensureServiceWorker() {
+      if (!('serviceWorker' in navigator)) {
+        setNote('Browser does not support Service Workers for direct streaming.');
+        return false;
+      }
+      await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) {
+        await new Promise((res) => {
+          navigator.serviceWorker.addEventListener('controllerchange', res, { once: true });
+          setTimeout(res, 1500);
+        });
+      }
+      swReady = true;
+      return true;
+    }
+
+    async function getTgClient() {
+      if (tgClient) return tgClient;
+      if (tgReadyPromise) return tgReadyPromise;
+      tgReadyPromise = (async () => {
+        const res = await fetch('/api/stream/config');
+        const cfg = await res.json();
+        const cli = new Client({
+          storage: new StorageLocalStorage("mylivetv_tg_v1"),
+          apiId: cfg.api_id,
+          apiHash: cfg.api_hash,
+        });
+        await cli.start({ botToken: cfg.bot_token });
+        tgClient = cli;
+        p2pStatus.textContent = 'Direct: User Internet';
+        setNote('Connected directly to Telegram — 0 MB Render video bandwidth.');
+        return cli;
+      })();
+      return tgReadyPromise;
+    }
+
+    async function getMediaMeta(vaultId, msgId) {
+      const key = `${vaultId}:${msgId}`;
+      if (mediaCache.has(key)) return mediaCache.get(key);
+      const cli = await getTgClient();
+      const msg = await cli.getMessage(vaultId, msgId);
+      const media = msg && (msg.video || msg.document);
+      if (!media || !media.fileId) throw new Error('Video not found in Telegram Vault');
+      const meta = {
+        fileId: media.fileId,
+        fileSize: media.fileSize,
+        mimeType: (media.mimeType === 'video/x-matroska' ? 'video/mp4' : (media.mimeType || 'video/mp4')),
+      };
+      mediaCache.set(key, meta);
+      return meta;
+    }
+
+    // Handle byte-range requests from Service Worker directly via MTKruto
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', async (ev) => {
+        const msg = ev.data;
+        if (!msg || msg.type !== 'FETCH_TG_RANGE') return;
+        const port = ev.ports[0];
+        try {
+          const meta = await getMediaMeta(msg.vaultId, msg.msgId);
+          const fileSize = meta.fileSize;
+          const m = /bytes=(\d*)-(\d*)/.exec(msg.rangeHeader || 'bytes=0-');
+          let start = m && m[1] ? parseInt(m[1], 10) : 0;
+          let reqEnd = m && m[2] ? parseInt(m[2], 10) : Math.min(start + 1024 * 1024 - 1, fileSize - 1);
+          // Cap each range fetch to 1 MB for fast seeking & low RAM
+          const end = Math.min(reqEnd, start + 1024 * 1024 - 1, fileSize - 1);
+          const needed = end - start + 1;
+
+          const CHUNK_ALIGN = 524288; // 512 KB Telegram alignment
+          const alignedOffset = Math.floor(start / CHUNK_ALIGN) * CHUNK_ALIGN;
+          const skip = start - alignedOffset;
+
+          const cli = await getTgClient();
+          const parts = [];
+          let collected = 0;
+          let skipped = 0;
+
+          for await (const chunk of cli.download(meta.fileId, { offset: alignedOffset, chunkSize: CHUNK_ALIGN })) {
+            let view = chunk;
+            if (skipped < skip) {
+              const cut = Math.min(view.byteLength, skip - skipped);
+              view = view.subarray(cut);
+              skipped += cut;
+            }
+            if (view.byteLength > 0) {
+              const take = Math.min(view.byteLength, needed - collected);
+              parts.push(view.subarray(0, take));
+              collected += take;
+            }
+            if (collected >= needed) break;
+          }
+
+          const out = new Uint8Array(collected);
+          let pos = 0;
+          for (const p of parts) { out.set(p, pos); pos += p.byteLength; }
+
+          port.postMessage(
+            { chunk: out.buffer, start, end: start + collected - 1, fileSize, mimeType: meta.mimeType },
+            [out.buffer]
+          );
+        } catch (err) {
+          port.postMessage({ error: String(err) });
+        }
+      });
+    }
+
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; });
     window.addEventListener('appinstalled', () => {
       deferredPrompt = null;
@@ -202,53 +352,6 @@ HTML_PAGE = """<!DOCTYPE html>
       if (!player.paused) {
         hideTimer = setTimeout(() => { videoStage.classList.add('hide-ui'); }, 3000);
       }
-    }
-
-    function showTrackNote(msg) {
-      trackMsg.textContent = msg; trackMsg.style.display = 'block';
-      clearTimeout(window._tNote);
-      window._tNote = setTimeout(() => { trackMsg.style.display = 'none'; }, 4000);
-    }
-
-    function populateAudioDropdown() {
-      langSelect.innerHTML = '';
-      if (!serverAudioTracks.length) {
-        const opt = document.createElement('option');
-        opt.value = '0';
-        opt.textContent = 'Audio: Default';
-        langSelect.appendChild(opt);
-        langSelect.disabled = true;
-        return;
-      }
-      serverAudioTracks.forEach((t, i) => {
-        const opt = document.createElement('option');
-        opt.value = String(i);
-        opt.textContent = `Audio: ${t.label}`;
-        langSelect.appendChild(opt);
-      });
-      langSelect.value = String(activeAudioIdx);
-      langSelect.disabled = serverAudioTracks.length <= 1;
-    }
-
-    function resetTrackButtons() {
-      activeSubIdx = -1;
-      subBtn.textContent = 'CC: Off';
-      populateAudioDropdown();
-    }
-
-    async function fetchServerTracks(cid, msgId) {
-      serverAudioTracks = [];
-      activeAudioIdx = 0;
-      langSelect.innerHTML = '<option value="0">Audio: Loading...</option>';
-      langSelect.disabled = true;
-      try {
-        const res = await fetch(`/api/stream/${cid}/tracks?m=${msgId}`);
-        const data = await res.json();
-        serverAudioTracks = Array.isArray(data.audio) ? data.audio : [];
-      } catch (_) {
-        serverAudioTracks = [];
-      }
-      resetTrackButtons();
     }
 
     function updatePlayMuteUI() {
@@ -331,60 +434,28 @@ HTML_PAGE = """<!DOCTYPE html>
       if (['ArrowLeft', 'ArrowRight', 'j', 'l', 'J', 'L'].includes(e.key)) e.preventDefault();
     });
 
-    langSelect.addEventListener('change', () => {
-      const idx = parseInt(langSelect.value, 10);
-      if (isNaN(idx) || !serverAudioTracks[idx] || idx === activeAudioIdx) return;
-      const active = nowData && nowData.channels ? nowData.channels[selectedCh] : null;
-      if (!active || !active.message_id) return;
-
-      const currentPos = Math.floor(remuxBaseOffset + (player.currentTime || 0));
-      activeAudioIdx = idx;
-      const track = serverAudioTracks[activeAudioIdx];
-      showTrackNote(`Switching audio to ${track.label} (~2-3s)...`);
-
-      if (activeAudioIdx === 0) {
-        remuxBaseOffset = 0;
-        pendingSeek = currentPos;
-        needsSeek = pendingSeek > 0;
-        lastValidTime = 0;
-        player.src = `/api/stream/${selectedCh}?m=${active.message_id}`;
-      } else {
-        remuxBaseOffset = currentPos;
-        pendingSeek = 0;
-        needsSeek = false;
-        lastValidTime = 0;
-        player.src = `/api/stream/${selectedCh}?m=${active.message_id}&audio=${track.index}&ss=${currentPos}`;
-      }
-      player.load();
-      player.play().catch(() => {});
-    });
-
-    subBtn.addEventListener('click', () => {
-      const tracks = player.textTracks;
-      if (!tracks || tracks.length === 0) { showTrackNote('No subtitle tracks exposed by browser for this video.'); return; }
-      activeSubIdx = (activeSubIdx + 1 >= tracks.length) ? -1 : activeSubIdx + 1;
-      for (let i = 0; i < tracks.length; i++) tracks[i].mode = (i === activeSubIdx) ? 'showing' : 'disabled';
-      if (activeSubIdx === -1) { subBtn.textContent = 'CC: Off'; showTrackNote('Subtitles turned off'); }
-      else {
-        const label = tracks[activeSubIdx].label || tracks[activeSubIdx].language || `Sub ${activeSubIdx + 1}`;
-        subBtn.textContent = `CC: ${label}`; showTrackNote(`Subtitles: ${label}`);
-      }
-    });
-
     player.addEventListener('loadedmetadata', () => { applyLiveSeek(); player.play().catch(() => {}); updatePlayMuteUI(); });
     player.addEventListener('canplay', () => { if (needsSeek) { applyLiveSeek(); needsSeek = false; } });
 
-    function loadStream(cid, ch) {
+    async function loadStream(cid, ch) {
       const key = `${cid}:${ch.message_id || 'none'}`;
       if (key === currentKey) return;
       currentKey = key;
-      remuxBaseOffset = 0;
-      if (!ch.message_id) { needsSeek = false; player.removeAttribute('src'); player.load(); return; }
-      pendingSeek = ch.seek_seconds || 0; needsSeek = pendingSeek > 0; lastValidTime = 0;
-      player.src = `/api/stream/${cid}?m=${ch.message_id}`;
+      if (!ch.message_id || !ch.vault_id) {
+        needsSeek = false;
+        player.removeAttribute('src');
+        player.load();
+        return;
+      }
+      if (!swReady) await ensureServiceWorker();
+      await getTgClient();
+      pendingSeek = ch.seek_seconds || 0;
+      needsSeek = pendingSeek > 0;
+      lastValidTime = 0;
+      player.src = `/direct-stream/${ch.vault_id}/${ch.message_id}`;
       player.load();
-      fetchServerTracks(cid, ch.message_id);
     }
+
     function render() {
       if (!nowData) return;
       const grid = document.getElementById('channelGrid'); grid.innerHTML = '';
@@ -402,11 +473,20 @@ HTML_PAGE = """<!DOCTYPE html>
         loadStream(selectedCh, active);
       }
     }
+
     async function refresh() {
-      try { const res = await fetch('/api/schedule/now'); nowData = await res.json(); render(); } catch (e) {}
+      try {
+        const res = await fetch('/api/schedule/now');
+        nowData = await res.json();
+        render();
+      } catch (e) {}
     }
-    refresh();
-    setInterval(refresh, 30000);
+
+    (async () => {
+      await ensureServiceWorker();
+      await refresh();
+      setInterval(refresh, 30000);
+    })();
   </script>
 </body>
 </html>
