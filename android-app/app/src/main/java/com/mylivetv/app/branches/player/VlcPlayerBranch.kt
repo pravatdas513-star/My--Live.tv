@@ -65,6 +65,7 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
 
     fun stopPlayback() {
         pendingSeekMs = 0L
+        proxy.resetActiveStream()
         mediaPlayer.stop()
     }
 

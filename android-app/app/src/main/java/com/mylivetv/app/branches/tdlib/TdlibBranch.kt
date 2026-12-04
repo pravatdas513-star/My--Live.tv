@@ -147,6 +147,15 @@ class TdlibBranch(private val context: Context) {
         return Result.success(TdlibVideoInfo(fileId = file.id, fileSize = size))
     }
 
+    fun cancelDownload(fileId: Int) {
+        if (fileId < 0) return
+        val req = TdApi.CancelDownloadFile().apply {
+            this.fileId = fileId
+            this.onlyIfPending = false
+        }
+        client?.send(req, null)
+    }
+
     fun downloadChunkBlocking(fileId: Int, offset: Long, limit: Long): TdApi.File? {
         val c = client ?: return null
         val latch = java.util.concurrent.CountDownLatch(1)
