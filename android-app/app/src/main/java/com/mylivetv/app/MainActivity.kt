@@ -8,6 +8,7 @@ import com.mylivetv.app.branches.schedule.LiveChannel
 import com.mylivetv.app.branches.schedule.ScheduleBranch
 import com.mylivetv.app.branches.tdlib.TdlibBranch
 import com.mylivetv.app.branches.ui.ChannelUiBranch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -15,6 +16,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scheduleBranch: ScheduleBranch
     private lateinit var tdlibBranch: TdlibBranch
     private lateinit var uiBranch: ChannelUiBranch
+    private var playJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,6 +28,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(uiBranch.rootView)
+
+        val hasCreds = BuildConfig.TG_API_ID != 0 &&
+            BuildConfig.TG_API_HASH.isNotBlank() &&
+            BuildConfig.TG_BOT_TOKEN.isNotBlank()
+
+        if (hasCreds) {
+            tdlibBranch.start(
+                BuildConfig.TG_API_ID,
+                BuildConfig.TG_API_HASH,
+                BuildConfig.TG_BOT_TOKEN
+            ) { status ->
+                runOnUiThread { uiBranch.setStatus(status) }
+            }
+        } else {
+            uiBranch.setStatus("Missing TG_API_ID / TG_API_HASH / TG_BOT_TOKEN in GitHub Secrets")
+        }
 
         lifecycleScope.launch {
             try {
@@ -39,16 +57,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onChannelTapped(channel: LiveChannel) {
-        val hasCreds = BuildConfig.TG_API_ID != 0 && BuildConfig.TG_API_HASH.isNotBlank()
-        if (!hasCreds) {
-            uiBranch.setStatus("Selected CH ${channel.id} (add TG_API_ID & TG_API_HASH secrets to enable TDLib)")
-        } else {
-            uiBranch.setStatus("Selected CH ${channel.id} • msg ${channel.messageId ?: "none"} • seek ${channel.seekSeconds}s")
+        playJob?.cancel()
+        val vaultId = channel.vaultId
+        val messageId = channel.messageId
+        if (vaultId == null || messageId == null) {
+            uiBranch.setStatus("CH ${channel.id}: no active Telegram file")
+            return
+        }
+
+        playJob = lifecycleScope.launch {
+            uiBranch.setStatus("Connecting TDLib for CH ${channel.id}...")
+            val ready = tdlibBranch.awaitReady()
+            if (!ready) {
+                uiBranch.setStatus("TDLib authentication failed")
+                return@launch
+            }
+            uiBranch.setStatus("Resolving Telegram stream for ${channel.show}...")
+            val videoResult = tdlibBranch.resolveVideo(vaultId, messageId)
+            videoResult.onSuccess { info ->
+                uiBranch.setStatus("Playing ${channel.show} (${info.fileSize / (1024 * 1024)} MB)")
+                playerBranch.playTdlibStream(tdlibBranch, info.fileId, info.fileSize, channel.seekSeconds)
+            }.onFailure { err ->
+                uiBranch.setStatus("Stream error: ${err.message}")
+            }
         }
     }
 
     override fun onDestroy() {
+        playJob?.cancel()
         playerBranch.release()
+        tdlibBranch.close()
         super.onDestroy()
     }
 }

@@ -7,7 +7,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
+import com.mylivetv.app.branches.tdlib.TdlibBranch
 
 class ExoPlayerBranch(context: Context) {
     val playerView: PlayerView = PlayerView(context).apply {
@@ -27,8 +29,12 @@ class ExoPlayerBranch(context: Context) {
             playerView.player = it
         }
 
-    fun playMedia(uri: Uri, seekSeconds: Long) {
-        player.setMediaItem(MediaItem.fromUri(uri))
+    fun playTdlibStream(tdlibBranch: TdlibBranch, fileId: Int, fileSize: Long, seekSeconds: Long) {
+        val factory = TdlibDataSource.Factory(tdlibBranch, fileId, fileSize)
+        val mediaItem = MediaItem.fromUri(Uri.parse("tdlib://file/$fileId"))
+        val mediaSource = ProgressiveMediaSource.Factory(factory).createMediaSource(mediaItem)
+
+        player.setMediaSource(mediaSource)
         player.prepare()
         if (seekSeconds > 0L) {
             player.seekTo(seekSeconds * 1000L)

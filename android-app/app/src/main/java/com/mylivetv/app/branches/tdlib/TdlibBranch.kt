@@ -2,29 +2,149 @@ package com.mylivetv.app.branches.tdlib
 
 import android.content.Context
 import android.os.Build
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.drinkless.tdlib.Client
+import org.drinkless.tdlib.TdApi
 import java.io.File
+import kotlin.coroutines.resume
 
-data class TdlibConfig(
-    val apiId: Int,
-    val apiHash: String,
-    val databaseDirectory: String,
-    val filesDirectory: String,
-    val deviceModel: String,
-    val systemVersion: String
+data class TdlibVideoInfo(
+    val fileId: Int,
+    val fileSize: Long
 )
 
 class TdlibBranch(private val context: Context) {
-    fun createConfig(apiId: Int, apiHash: String): TdlibConfig {
+    private var client: Client? = null
+    private var readyDeferred = CompletableDeferred<Boolean>()
+    private var apiId: Int = 0
+    private var apiHash: String = ""
+    private var botToken: String = ""
+    private var statusCallback: ((String) -> Unit)? = null
+
+    fun start(apiId: Int, apiHash: String, botToken: String, onStatus: (String) -> Unit) {
+        if (client != null) return
+        this.apiId = apiId
+        this.apiHash = apiHash
+        this.botToken = botToken
+        this.statusCallback = onStatus
+
         val rootDir = File(context.filesDir, "mylivetv_tdlib")
         val mediaDir = File(rootDir, "media")
         if (!mediaDir.exists()) mediaDir.mkdirs()
-        return TdlibConfig(
-            apiId = apiId,
-            apiHash = apiHash,
-            databaseDirectory = rootDir.absolutePath,
-            filesDirectory = mediaDir.absolutePath,
-            deviceModel = Build.MODEL ?: "Android",
-            systemVersion = Build.VERSION.RELEASE ?: "14"
+
+        client = Client.create(
+            { obj -> handleUpdate(obj, rootDir.absolutePath, mediaDir.absolutePath) },
+            { e -> onStatus("TDLib update error: ${e.message}") },
+            { e -> onStatus("TDLib error: ${e.message}") }
         )
+        client?.send(TdApi.SetLogVerbosityLevel(1), null)
+    }
+
+    private fun handleUpdate(obj: TdApi.Object, dbDir: String, filesDir: String) {
+        if (obj !is TdApi.UpdateAuthorizationState) return
+        when (obj.authorizationState) {
+            is TdApi.AuthorizationStateWaitTdlibParameters -> {
+                statusCallback?.invoke("TDLib: setting parameters...")
+                val params = TdApi.SetTdlibParameters().apply {
+                    useTestDc = false
+                    databaseDirectory = dbDir
+                    filesDirectory = filesDir
+                    databaseEncryptionKey = ByteArray(0)
+                    useFileDatabase = true
+                    useChatInfoDatabase = true
+                    useMessageDatabase = true
+                    useSecretChats = false
+                    apiId = this@TdlibBranch.apiId
+                    apiHash = this@TdlibBranch.apiHash
+                    systemLanguageCode = "en"
+                    deviceModel = Build.MODEL ?: "Android"
+                    systemVersion = Build.VERSION.RELEASE ?: "14"
+                    applicationVersion = "1.0"
+                }
+                client?.send(params, null)
+            }
+            is TdApi.AuthorizationStateWaitPhoneNumber -> {
+                statusCallback?.invoke("TDLib: authenticating bot...")
+                val auth = TdApi.CheckAuthenticationBotToken().apply {
+                    token = botToken
+                }
+                client?.send(auth) { res ->
+                    if (res is TdApi.Error) {
+                        statusCallback?.invoke("TDLib auth error: ${res.message}")
+                        if (!readyDeferred.isCompleted) readyDeferred.complete(false)
+                    }
+                }
+            }
+            is TdApi.AuthorizationStateReady -> {
+                statusCallback?.invoke("TDLib: connected")
+                if (!readyDeferred.isCompleted) readyDeferred.complete(true)
+            }
+        }
+    }
+
+    suspend fun awaitReady(): Boolean = readyDeferred.await()
+
+    private suspend fun sendSuspend(query: TdApi.Function<*>): TdApi.Object =
+        suspendCancellableCoroutine { cont ->
+            val c = client
+            if (c == null) {
+                cont.resume(TdApi.Error(500, "TDLib client not started"))
+                return@suspendCancellableCoroutine
+            }
+            c.send(query) { result ->
+                if (cont.isActive) cont.resume(result)
+            }
+        }
+
+    suspend fun resolveVideo(vaultId: Long, botMessageId: Long): Result<TdlibVideoInfo> {
+        sendSuspend(TdApi.GetChat().apply { chatId = vaultId })
+        val tdlibMsgId = botMessageId shl 20
+        val res = sendSuspend(TdApi.GetMessage().apply {
+            chatId = vaultId
+            messageId = tdlibMsgId
+        })
+        if (res is TdApi.Error) {
+            return Result.failure(IllegalStateException("GetMessage failed: ${res.message}"))
+        }
+        val msg = res as? TdApi.Message
+            ?: return Result.failure(IllegalStateException("Unexpected TDLib response"))
+
+        val file: TdApi.File? = when (val content = msg.content) {
+            is TdApi.MessageVideo -> content.video.video
+            is TdApi.MessageDocument -> content.document.document
+            else -> null
+        }
+        if (file == null) {
+            return Result.failure(IllegalStateException("Message has no video/document"))
+        }
+        val size = if (file.size > 0L) file.size else file.expectedSize
+        return Result.success(TdlibVideoInfo(fileId = file.id, fileSize = size))
+    }
+
+    fun downloadChunkBlocking(fileId: Int, offset: Long, limit: Long): TdApi.File? {
+        val c = client ?: return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var resultFile: TdApi.File? = null
+        val req = TdApi.DownloadFile().apply {
+            this.fileId = fileId
+            priority = 32
+            this.offset = offset
+            this.limit = limit
+            synchronous = true
+        }
+        c.send(req) { obj ->
+            if (obj is TdApi.File) {
+                resultFile = obj
+            }
+            latch.countDown()
+        }
+        latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
+        return resultFile
+    }
+
+    fun close() {
+        client?.send(TdApi.Close(), null)
+        client = null
     }
 }
