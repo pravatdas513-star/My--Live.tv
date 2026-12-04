@@ -28,6 +28,10 @@ class MainActivity : AppCompatActivity() {
             onChannelTapped(channel)
         }
 
+        playerBranch.setErrorListener { err ->
+            runOnUiThread { uiBranch.setStatus(err) }
+        }
+
         setContentView(uiBranch.rootView)
 
         hasCreds = BuildConfig.TG_API_ID != 0 &&

@@ -5,6 +5,8 @@ import android.net.Uri
 import android.widget.FrameLayout
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -28,6 +30,14 @@ class ExoPlayerBranch(context: Context) {
         .build().also {
             playerView.player = it
         }
+
+    fun setErrorListener(onError: (String) -> Unit) {
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                onError("Player error: ${error.errorCodeName} (${error.message ?: "unknown"})")
+            }
+        })
+    }
 
     fun playTdlibStream(tdlibBranch: TdlibBranch, fileId: Int, fileSize: Long, seekSeconds: Long) {
         val factory = TdlibDataSource.Factory(tdlibBranch, fileId, fileSize)
