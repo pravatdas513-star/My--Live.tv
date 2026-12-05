@@ -29,6 +29,6 @@ def get_vault_ids() -> List[int]:
 
 
 CONFIG_VERSION: str = os.getenv("CONFIG_VERSION", "1")
-MAX_CHAIN_HOPS: int = int(os.getenv("MAX_CHAIN_HOPS", "6"))
+MAX_CHAIN_HOPS: int = int(os.getenv("MAX_CHAIN_HOPS", "10"))
 MAX_SLOTS_PER_BOT: int = int(os.getenv("MAX_SLOTS_PER_BOT", "10"))
 RENDER_EXTERNAL_URL: str = os.getenv("RENDER_EXTERNAL_URL", "http://localhost:8000")
