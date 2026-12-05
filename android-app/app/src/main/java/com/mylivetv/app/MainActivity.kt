@@ -1,5 +1,7 @@
 package com.mylivetv.app
 
+import android.view.KeyEvent
+
 import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -267,6 +269,30 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
+                uiBranch.stepChannel(1)
+                return true
+            }
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                uiBranch.stepChannel(-1)
+                return true
+            }
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                uiBranch.triggerAudioClick()
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (uiBranch.isFullscreenMode() && !uiBranch.isControlsVisible()) {
+                    uiBranch.showControlsAndFocus()
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {
