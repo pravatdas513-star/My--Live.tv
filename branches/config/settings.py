@@ -16,7 +16,7 @@ def get_bot_tokens() -> List[str]:
 
 
 def get_vault_ids() -> List[int]:
-    raw = os.getenv("VAULT_IDS", "-1004417381146,-1003914231550")
+    raw = os.getenv("TG_VAULT_IDS") or os.getenv("VAULT_IDS") or "-1003914231550"
     ids = []
     for item in raw.split(","):
         item = item.strip()
