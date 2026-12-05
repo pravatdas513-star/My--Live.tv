@@ -129,15 +129,21 @@ class ChannelUiBranch(
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(6).toFloat()
-                setColor(Color.parseColor("#B3FF8800"))
-            }
+            isFocusable = true
+            isClickable = true
+            background = makeButtonBg("#B3FF8800", false)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 marginEnd = dp(10)
+            }
+            setOnFocusChangeListener { _, hasFocus ->
+                background = makeButtonBg("#B3FF8800", hasFocus)
+                if (hasFocus) {
+                    controlsOverlay.visibility = View.VISIBLE
+                    scheduleHideControls()
+                }
             }
             setOnClickListener {
                 scheduleHideControls()
@@ -151,9 +157,15 @@ class ChannelUiBranch(
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(dp(10), dp(4), dp(10), dp(4))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(6).toFloat()
-                setColor(Color.parseColor("#99000000"))
+            isFocusable = true
+            isClickable = true
+            background = makeButtonBg("#99000000", false)
+            setOnFocusChangeListener { _, hasFocus ->
+                background = makeButtonBg("#99000000", hasFocus)
+                if (hasFocus) {
+                    controlsOverlay.visibility = View.VISIBLE
+                    scheduleHideControls()
+                }
             }
             setOnClickListener {
                 scheduleHideControls()
@@ -320,19 +332,17 @@ class ChannelUiBranch(
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
-                    setColor(if (isSelected) Color.parseColor("#172554") else Color.parseColor("#111827"))
-                    setStroke(
-                        dp(1),
-                        if (isSelected) Color.parseColor("#38BDF8") else Color.parseColor("#1E293B")
-                    )
-                }
+                isFocusable = true
+                isClickable = true
+                background = makeCardBg(isSelected, false)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
                     bottomMargin = dp(10)
+                }
+                setOnFocusChangeListener { _, hasFocus ->
+                    background = makeCardBg(isSelected, hasFocus)
                 }
                 setOnClickListener {
                     selectedChannelId = ch.id
@@ -366,5 +376,57 @@ class ChannelUiBranch(
             card.addView(next)
             channelListLayout.addView(card)
         }
+    }
+
+    private fun makeButtonBg(colorHex: String, focused: Boolean): GradientDrawable {
+        return GradientDrawable().apply {
+            cornerRadius = dp(6).toFloat()
+            setColor(Color.parseColor(colorHex))
+            if (focused) {
+                setStroke(dp(2), Color.WHITE)
+            }
+        }
+    }
+
+    private fun makeCardBg(selected: Boolean, focused: Boolean): GradientDrawable {
+        return GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(if (selected) Color.parseColor("#172554") else Color.parseColor("#111827"))
+            setStroke(
+                if (focused) dp(3) else dp(1),
+                when {
+                    focused -> Color.WHITE
+                    selected -> Color.parseColor("#38BDF8")
+                    else -> Color.parseColor("#1E293B")
+                }
+            )
+        }
+    }
+
+    fun isFullscreenMode(): Boolean = isFullscreen
+
+    fun isControlsVisible(): Boolean = controlsOverlay.visibility == View.VISIBLE
+
+    fun showControlsAndFocus() {
+        if (isOfflineMode) return
+        controlsOverlay.visibility = View.VISIBLE
+        scheduleHideControls()
+        fullscreenBtn.requestFocus()
+    }
+
+    fun triggerAudioClick() {
+        controlsOverlay.visibility = View.VISIBLE
+        scheduleHideControls()
+        onAudioClick()
+    }
+
+    fun stepChannel(delta: Int) {
+        if (currentChannels.isEmpty()) return
+        val idx = currentChannels.indexOfFirst { it.id == selectedChannelId }.let { if (it < 0) 0 else it }
+        val nextIdx = (idx + delta + currentChannels.size) % currentChannels.size
+        val nextCh = currentChannels[nextIdx]
+        selectedChannelId = nextCh.id
+        renderChannels(currentChannels, nextCh.id)
+        onChannelClick(nextCh)
     }
 }
