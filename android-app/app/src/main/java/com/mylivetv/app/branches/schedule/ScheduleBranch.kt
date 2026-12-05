@@ -16,7 +16,10 @@ data class LiveChannel(
     val vaultId: Long?,
     val seekSeconds: Long,
     val episodes: List<Long> = emptyList(),
-    val episodeIndex: Int = 0
+    val episodeIndex: Int = 0,
+    val isOffline: Boolean = false,
+    val offlineMessage: String = "Go to sleep",
+    val resumeAt: String = "07:00 IST"
 )
 
 data class AssignedBot(
@@ -90,7 +93,10 @@ class ScheduleBranch(private val baseUrl: String) {
                     vaultId = if (item.has("vault_id") && !item.isNull("vault_id")) item.optLong("vault_id") else null,
                     seekSeconds = item.optLong("seek_seconds", 0L),
                     episodes = epList,
-                    episodeIndex = item.optInt("episode_index", 0)
+                    episodeIndex = item.optInt("episode_index", 0),
+                    isOffline = item.optBoolean("is_offline", false) || item.optString("status", "") == "offline",
+                    offlineMessage = item.optString("offline_message", "Go to sleep").ifBlank { "Go to sleep" },
+                    resumeAt = item.optString("resume_at", "07:00 IST").ifBlank { "07:00 IST" }
                 )
             }
         }
