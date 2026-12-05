@@ -1,6 +1,7 @@
 package com.mylivetv.app
 
 import android.app.AlertDialog
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.widget.Toast
@@ -17,6 +18,7 @@ import com.mylivetv.app.branches.tdlib.TdlibBranch
 import com.mylivetv.app.branches.ui.ChannelUiBranch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
     private lateinit var playerBranch: VlcPlayerBranch
@@ -64,23 +66,26 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(uiBranch.rootView)
 
-        hasCreds = BuildConfig.TG_API_ID != 0 &&
-            BuildConfig.TG_API_HASH.isNotBlank() &&
-            BuildConfig.TG_BOT_TOKEN.isNotBlank()
-
-        if (hasCreds) {
-            tdlibBranch.start(
-                BuildConfig.TG_API_ID,
-                BuildConfig.TG_API_HASH,
-                BuildConfig.TG_BOT_TOKEN
-            ) { status ->
-                runOnUiThread { uiBranch.setStatus(status) }
-            }
-        } else {
-            uiBranch.setStatus("Missing GitHub Secrets: TG_API_ID / TG_API_HASH / TG_BOT_TOKEN")
+        val hasApiKeys = BuildConfig.TG_API_ID != 0 && BuildConfig.TG_API_HASH.isNotBlank()
+        if (!hasApiKeys) {
+            uiBranch.setStatus("Missing GitHub Secrets: TG_API_ID / TG_API_HASH")
+            return
         }
 
         lifecycleScope.launch {
+            val botToken = resolveAssignedBotToken()
+            if (botToken.isNullOrBlank()) {
+                return@launch
+            }
+            hasCreds = true
+            tdlibBranch.start(
+                BuildConfig.TG_API_ID,
+                BuildConfig.TG_API_HASH,
+                botToken
+            ) { status ->
+                runOnUiThread { uiBranch.setStatus(status) }
+            }
+
             try {
                 val channels = scheduleBranch.fetchChannels()
                 lastFetchElapsedMs = System.currentTimeMillis()
@@ -90,6 +95,40 @@ class MainActivity : AppCompatActivity() {
                 uiBranch.setStatus("Schedule load failed: ${e.message ?: "offline"}")
             }
         }
+    }
+
+    private suspend fun resolveAssignedBotToken(): String? {
+        val prefs = getSharedPreferences("mylivetv_bot_prefs", Context.MODE_PRIVATE)
+        var viewerId = prefs.getString("viewer_id", null)
+        if (viewerId.isNullOrBlank()) {
+            viewerId = "v_${UUID.randomUUID()}"
+            prefs.edit().putString("viewer_id", viewerId).apply()
+        }
+
+        uiBranch.setStatus("Assigning bot slot...")
+        val res = scheduleBranch.fetchAssignedBot(viewerId)
+        if (res.isSuccess) {
+            val assigned = res.getOrThrow()
+            prefs.edit().putString("assigned_bot_token", assigned.botToken).apply()
+            uiBranch.setStatus("Assigned Bot #${assigned.botNumber}")
+            return assigned.botToken
+        }
+
+        val errMsg = res.exceptionOrNull()?.message ?: "Bot assign failed"
+        if (errMsg.contains("full", ignoreCase = true)) {
+            uiBranch.setStatus(errMsg)
+            return null
+        }
+
+        val cached = prefs.getString("assigned_bot_token", null)
+        if (!cached.isNullOrBlank()) {
+            return cached
+        }
+        if (BuildConfig.TG_BOT_TOKEN.isNotBlank()) {
+            return BuildConfig.TG_BOT_TOKEN
+        }
+        uiBranch.setStatus(errMsg)
+        return null
     }
 
     private fun showAudioTrackDialog() {
@@ -134,7 +173,7 @@ class MainActivity : AppCompatActivity() {
         advanceFromMsgId: Long? = null
     ) {
         if (!hasCreds) {
-            uiBranch.setStatus("Missing GitHub Secrets: TG_API_ID / TG_API_HASH / TG_BOT_TOKEN")
+            uiBranch.setStatus("Waiting for bot slot assignment...")
             return
         }
 

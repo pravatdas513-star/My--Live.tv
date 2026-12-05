@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 data class LiveChannel(
     val id: String,
@@ -18,7 +19,45 @@ data class LiveChannel(
     val episodeIndex: Int = 0
 )
 
+data class AssignedBot(
+    val botNumber: Int,
+    val botToken: String
+)
+
 class ScheduleBranch(private val baseUrl: String) {
+    suspend fun fetchAssignedBot(viewerId: String): Result<AssignedBot> = withContext(Dispatchers.IO) {
+        try {
+            val encodedId = URLEncoder.encode(viewerId, "UTF-8")
+            val url = URL("$baseUrl/api/bots/assign?viewer_id=$encodedId&t=${System.currentTimeMillis()}")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache")
+                connectTimeout = 8000
+                readTimeout = 8000
+            }
+            val code = conn.responseCode
+            if (code == 503) {
+                return@withContext Result.failure(IllegalStateException("Server full: all bots at 10/10 capacity"))
+            }
+            if (code !in 200..299) {
+                return@withContext Result.failure(IllegalStateException("Bot assign failed (HTTP $code)"))
+            }
+            conn.inputStream.bufferedReader().use { reader ->
+                val json = JSONObject(reader.readText())
+                val token = json.optString("bot_token", "").trim()
+                val num = json.optInt("bot_number", 1)
+                if (token.isBlank()) {
+                    Result.failure(IllegalStateException("Empty bot token from server"))
+                } else {
+                    Result.success(AssignedBot(botNumber = num, botToken = token))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun fetchChannels(): List<LiveChannel> = withContext(Dispatchers.IO) {
         val url = URL("$baseUrl/api/schedule/now?t=${System.currentTimeMillis()}")
         val conn = (url.openConnection() as HttpURLConnection).apply {

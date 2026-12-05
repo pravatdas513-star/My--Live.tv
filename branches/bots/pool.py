@@ -1,11 +1,11 @@
 """
 BRANCH: bots
-Dynamic Bot Pool with Least-Connections load balancing and FLOOD_WAIT cooldowns.
-Automatically adapts to however many tokens exist in Render's BOT_TOKENS variable.
+Strict Round-Robin Bot Pool (Bot 1 -> Bot 2 -> ... -> Bot N -> loop)
+with a hard cap of MAX_SLOTS_PER_BOT (10) users per bot.
 """
 import time
 from typing import Dict, Optional
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 from branches.config.settings import (
     get_bot_tokens,
     get_vault_ids,
@@ -21,45 +21,52 @@ class BotPoolManager:
         self._active_counts: Dict[int, int] = {}
         self._cooldown_until: Dict[int, float] = {}
         self._viewer_to_bot: Dict[str, int] = {}
+        self._next_idx: int = 0
 
     def _tokens(self):
         return get_bot_tokens()
 
     def assign_bot(self, viewer_id: str) -> Optional[Dict]:
         """
-        Least-Connections assignment:
-        - Spreads simultaneous hits across Bot #1, Bot #2, Bot #3...
-        - Skips bots currently in FLOOD_WAIT cooldown.
+        Strict Round-Robin assignment:
+        - User 1 -> Bot 1, User 2 -> Bot 2, ..., User 10 -> Bot 10, User 11 -> Bot 1...
+        - Hard cap: no bot ever exceeds MAX_SLOTS_PER_BOT (10).
+        - Returns None if every bot is full (10/10).
         """
         tokens = self._tokens()
         if not tokens:
             return None
 
-        # Already assigned?
+        # Return existing assignment if this viewer already has a slot
         if viewer_id in self._viewer_to_bot:
             idx = self._viewer_to_bot[viewer_id]
             if idx < len(tokens):
-                return {"bot_index": idx, "bot_token": tokens[idx]}
+                return {"bot_index": idx, "bot_number": idx + 1, "bot_token": tokens[idx]}
 
         now = time.time()
-        best_idx = None
-        best_load = 10**9
+        total_bots = len(tokens)
+        chosen_idx = None
 
-        for idx in range(len(tokens)):
+        for step in range(total_bots):
+            idx = (self._next_idx + step) % total_bots
             if self._cooldown_until.get(idx, 0) > now:
                 continue
-            load = self._active_counts.get(idx, 0)
-            if load < best_load:
-                best_load = load
-                best_idx = idx
+            if self._active_counts.get(idx, 0) < MAX_SLOTS_PER_BOT:
+                chosen_idx = idx
+                break
 
-        # Fallback if all bots are in cooldown: pick the one expiring soonest
-        if best_idx is None:
-            best_idx = min(range(len(tokens)), key=lambda i: self._cooldown_until.get(i, 0))
+        # All bots are at hard cap (10/10) or in cooldown
+        if chosen_idx is None:
+            return None
 
-        self._active_counts[best_idx] = self._active_counts.get(best_idx, 0) + 1
-        self._viewer_to_bot[viewer_id] = best_idx
-        return {"bot_index": best_idx, "bot_token": tokens[best_idx]}
+        self._active_counts[chosen_idx] = self._active_counts.get(chosen_idx, 0) + 1
+        self._viewer_to_bot[viewer_id] = chosen_idx
+        self._next_idx = (chosen_idx + 1) % total_bots
+        return {
+            "bot_index": chosen_idx,
+            "bot_number": chosen_idx + 1,
+            "bot_token": tokens[chosen_idx],
+        }
 
     def release_bot(self, viewer_id: str) -> None:
         idx = self._viewer_to_bot.pop(viewer_id, None)
@@ -70,7 +77,6 @@ class BotPoolManager:
         self._cooldown_until[bot_index] = time.time() + max(5, retry_after_seconds)
 
     def is_pool_pressured(self) -> bool:
-        """True when all bots have at least 1 active slot and average load is rising."""
         tokens = self._tokens()
         if not tokens:
             return False
@@ -85,10 +91,13 @@ class BotPoolManager:
             "config_version": CONFIG_VERSION,
             "total_bots": len(tokens),
             "max_slots_per_bot": MAX_SLOTS_PER_BOT,
+            "total_capacity": len(tokens) * MAX_SLOTS_PER_BOT,
             "active_bot_viewers": sum(self._active_counts.values()),
+            "next_bot_in_line": (self._next_idx % len(tokens)) + 1 if tokens else 0,
             "per_bot_load": {
                 f"bot_{i+1}": {
                     "active": self._active_counts.get(i, 0),
+                    "limit": MAX_SLOTS_PER_BOT,
                     "cooldown_sec": max(0, int(self._cooldown_until.get(i, 0) - now)),
                 }
                 for i in range(len(tokens))
@@ -99,16 +108,38 @@ class BotPoolManager:
 bot_pool = BotPoolManager()
 
 
+@router.get("/assign")
+async def assign_bot_endpoint(viewer_id: str = Query(..., min_length=3)):
+    """
+    Assigns a bot token in strict round-robin order (Bot 1 -> Bot 10 -> loop).
+    Enforces a hard cap of 10 users per bot.
+    """
+    assigned = bot_pool.assign_bot(viewer_id)
+    if assigned is None:
+        raise HTTPException(
+            status_code=503,
+            detail="All bots are currently at full capacity (10 users per bot). Please try again shortly.",
+        )
+    return {
+        "bot_number": assigned["bot_number"],
+        "bot_token": assigned["bot_token"],
+        "max_slots_per_bot": MAX_SLOTS_PER_BOT,
+    }
+
+
+@router.post("/release")
+async def release_bot_endpoint(viewer_id: str = Query(..., min_length=3)):
+    bot_pool.release_bot(viewer_id)
+    return {"released": True, "viewer_id": viewer_id}
+
+
 @router.get("/config")
 async def get_client_config():
-    """
-    App checks this on startup. If config_version changed on Render,
-    the app refreshes its local TDLib bot session automatically.
-    """
     return {
         "config_version": CONFIG_VERSION,
         "vault_ids": get_vault_ids(),
         "total_bots_available": len(get_bot_tokens()),
+        "max_slots_per_bot": MAX_SLOTS_PER_BOT,
     }
 
 

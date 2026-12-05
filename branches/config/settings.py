@@ -1,7 +1,7 @@
 """
 BRANCH: config
 Reads dynamic Render environment variables.
-Add or remove tokens in BOT_TOKENS anytime without touching code.
+Add or remove tokens in TG_BOT_TOKENS anytime without touching code.
 """
 import os
 from typing import List
@@ -11,7 +11,7 @@ load_dotenv()
 
 
 def get_bot_tokens() -> List[str]:
-    raw = os.getenv("BOT_TOKENS", "")
+    raw = os.getenv("TG_BOT_TOKENS") or os.getenv("BOT_TOKENS") or os.getenv("TG_BOT_TOKEN", "")
     return [t.strip() for t in raw.split(",") if t.strip()]
 
 
@@ -30,5 +30,5 @@ def get_vault_ids() -> List[int]:
 
 CONFIG_VERSION: str = os.getenv("CONFIG_VERSION", "1")
 MAX_CHAIN_HOPS: int = int(os.getenv("MAX_CHAIN_HOPS", "6"))
-MAX_SLOTS_PER_BOT: int = int(os.getenv("MAX_SLOTS_PER_BOT", "5"))
+MAX_SLOTS_PER_BOT: int = int(os.getenv("MAX_SLOTS_PER_BOT", "10"))
 RENDER_EXTERNAL_URL: str = os.getenv("RENDER_EXTERNAL_URL", "http://localhost:8000")
