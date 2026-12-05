@@ -30,7 +30,7 @@ def verify_signature(method: str, path: str, ts_header: str, sig_header: str) ->
         ts = int(ts_header)
     except ValueError:
         return False
-    if abs(int(time.time()) - ts) > 180:
+    if abs(int(time.time()) - ts) > 900:
         return False
     msg = f"{method.upper()}:{path}:{ts}".encode("utf-8")
     expected = hmac.new(get_app_secret().encode("utf-8"), msg, hashlib.sha256).hexdigest()
