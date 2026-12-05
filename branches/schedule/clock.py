@@ -1,11 +1,12 @@
 """
 BRANCH: schedule
 Master 24-Hour IST Broadcast Clock for Channels 1, 2, and 3.
-Returns the exact live show, episode message_id, seek second, and ad status.
+Returns the exact live show, episode message_id, seek second, intermission state, and ad status.
 """
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List
 from fastapi import APIRouter, HTTPException
+from branches.config.settings import SHOW_INTERMISSION_SECONDS
 
 router = APIRouter(prefix="/api/schedule", tags=["schedule"])
 
@@ -153,8 +154,13 @@ def get_live_state(channel_id: int) -> Dict[str, Any]:
     next_slot = slots[(active_idx + 1) % len(slots)]
 
     slot_start_sec = _to_minutes(active_slot["start"]) * 60
+    slot_end_sec = _to_minutes(active_slot["end"]) * 60
     now_sec = current_min * 60 + now.second
     elapsed_in_slot = max(0, now_sec - slot_start_sec)
+    remaining_in_slot = max(0, slot_end_sec - now_sec)
+
+    is_intermission = 0 < remaining_in_slot <= SHOW_INTERMISSION_SECONDS
+    intermission_remaining = remaining_in_slot if is_intermission else 0
 
     episode_duration_sec = 22 * 60
     episode_index = elapsed_in_slot // episode_duration_sec
@@ -164,16 +170,24 @@ def get_live_state(channel_id: int) -> Dict[str, Any]:
     msg_ids = [i for i in raw_ids if i not in DEAD_IDS]
     current_msg_id = msg_ids[episode_index % len(msg_ids)] if msg_ids else None
 
+    next_raw_ids: List[int] = next_slot.get("message_ids") or SHOW_EPISODES.get(next_slot["show"], [])
+    next_msg_ids = [i for i in next_raw_ids if i not in DEAD_IDS]
+    next_msg_id = next_msg_ids[0] if next_msg_ids else None
+
     ad_ids: List[int] = ch.get("ads") or ADS.get("message_ids", [])
 
     return {
         "channel_id": channel_id,
         "channel_name": ch["name"],
-        "status": "live",
+        "status": "intermission" if is_intermission else "live",
+        "is_intermission": is_intermission,
+        "intermission_seconds": SHOW_INTERMISSION_SECONDS,
+        "intermission_remaining_seconds": intermission_remaining,
         "show": active_slot["show"],
         "slot_start": active_slot["start"],
         "slot_end": active_slot["end"],
         "next_show": next_slot["show"],
+        "next_message_id": next_msg_id,
         "vault_id": active_slot["vault_id"],
         "message_id": current_msg_id,
         "episodes": msg_ids,
@@ -189,6 +203,7 @@ def get_live_state(channel_id: int) -> Dict[str, Any]:
 async def get_all_channels_now():
     return {
         "ist_time": _now_ist().strftime("%Y-%m-%d %H:%M:%S IST"),
+        "intermission_seconds": SHOW_INTERMISSION_SECONDS,
         "channels": {ch_id: get_live_state(ch_id) for ch_id in CHANNELS},
     }
 
@@ -202,6 +217,7 @@ async def get_channel_now(channel_id: int):
 async def get_full_guide():
     return {
         "ist_time": _now_ist().strftime("%Y-%m-%d %H:%M:%S IST"),
+        "intermission_seconds": SHOW_INTERMISSION_SECONDS,
         "ads_enabled": bool(ADS.get("message_ids")),
         "channels": {
             ch_id: {
