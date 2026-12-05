@@ -29,6 +29,10 @@ class ChannelUiBranch(
     private val header: TextView
     private val playerContainer: FrameLayout
     private lateinit var controlsOverlay: LinearLayout
+    private lateinit var sleepOverlay: LinearLayout
+    private lateinit var sleepTitleText: TextView
+    private lateinit var sleepSubText: TextView
+    private var isOfflineMode: Boolean = false
     private val overlayTitleText: TextView
     private val audioBtn: TextView
     private val fullscreenBtn: TextView
@@ -163,6 +167,35 @@ class ChannelUiBranch(
         playerContainer.addView(controlsOverlay)
         scheduleHideControls()
 
+        sleepOverlay = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#020617"))
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        sleepTitleText = TextView(context).apply {
+            text = "Go to sleep"
+            textSize = 24f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F8FAFC"))
+            gravity = Gravity.CENTER
+        }
+        sleepSubText = TextView(context).apply {
+            text = "Off Air - Broadcast resumes at 07:00 IST"
+            textSize = 13f
+            setTextColor(Color.parseColor("#94A3B8"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        }
+        sleepOverlay.addView(sleepTitleText)
+        sleepOverlay.addView(sleepSubText)
+        playerContainer.addView(sleepOverlay)
+
         rootView.addView(playerContainer)
 
         infoBox = LinearLayout(context).apply {
@@ -209,6 +242,7 @@ class ChannelUiBranch(
     }
 
     private fun toggleControlsOverlay() {
+        if (isOfflineMode) return
         if (controlsOverlay.visibility == View.VISIBLE) {
             uiHandler.removeCallbacks(hideControlsRunnable)
             controlsOverlay.visibility = View.GONE
@@ -250,6 +284,19 @@ class ChannelUiBranch(
 
     fun setStatus(message: String) {
         statusText.text = message
+    }
+
+    fun setOffline(offline: Boolean, title: String = "Go to sleep", resumeAt: String = "07:00 IST") {
+        isOfflineMode = offline
+        if (offline) {
+            uiHandler.removeCallbacks(hideControlsRunnable)
+            controlsOverlay.visibility = View.GONE
+            sleepTitleText.text = title
+            sleepSubText.text = "Off Air - Broadcast resumes at $resumeAt"
+            sleepOverlay.visibility = View.VISIBLE
+        } else {
+            sleepOverlay.visibility = View.GONE
+        }
     }
 
     fun renderChannels(channels: List<LiveChannel>, activeId: String? = selectedChannelId) {
