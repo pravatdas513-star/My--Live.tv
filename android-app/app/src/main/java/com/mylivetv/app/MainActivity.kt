@@ -221,6 +221,14 @@ class MainActivity : AppCompatActivity() {
             }
             currentChannel = liveChannel
 
+            if (liveChannel.isOffline) {
+                playerBranch.stopPlayback()
+                uiBranch.setOffline(true, liveChannel.offlineMessage, liveChannel.resumeAt)
+                uiBranch.setStatus("Off Air - Broadcast resumes at ${liveChannel.resumeAt}")
+                return@launch
+            }
+            uiBranch.setOffline(false)
+
             val vaultId = liveChannel.vaultId
             if (vaultId == null) {
                 uiBranch.setStatus("CH ${liveChannel.id}: no active Telegram vault")
