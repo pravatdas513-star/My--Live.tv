@@ -19,25 +19,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Verify Telegram Secrets
-        env:
-          TG_API_ID: ${{ secrets.TG_API_ID }}
-          TG_API_HASH: ${{ secrets.TG_API_HASH }}
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-        run: |
-          MISSING=0
-          if [ -n "$(echo -n "$TG_API_ID" | tr -d '[:space:]')" ]; then echo "TG_API_ID: OK"; else echo "TG_API_ID: MISSING"; MISSING=1; fi
-          if [ -n "$(echo -n "$TG_API_HASH" | tr -d '[:space:]')" ]; then echo "TG_API_HASH: OK"; else echo "TG_API_HASH: MISSING"; MISSING=1; fi
-          if [ -n "$(echo -n "$TG_BOT_TOKEN" | tr -d '[:space:]')" ]; then echo "TG_BOT_TOKEN: OK"; else echo "TG_BOT_TOKEN: MISSING"; MISSING=1; fi
-          if [ "$MISSING" -eq 1 ]; then
-            echo "ERROR: Add missing secrets under Settings -> Secrets and variables -> Actions -> Repository secrets."
-            exit 1
-          fi
       - name: Install Gradle 8.7 & Build Debug APK
-        env:
-          TG_API_ID: ${{ secrets.TG_API_ID }}
-          TG_API_HASH: ${{ secrets.TG_API_HASH }}
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
         run: |
           GRADLE_VER="8.7"
           curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o /tmp/gradle.zip
