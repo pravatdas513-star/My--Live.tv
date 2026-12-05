@@ -129,9 +129,9 @@ async def assign_bot_endpoint(viewer_id: str = Query(..., min_length=3)):
             status_code=503,
             detail="All bots are currently at full capacity (10 users per bot). Please try again shortly.",
         )
-    raw_api_id = (os.getenv("TG_API_ID") or "0").strip()
+    raw_api_id = (os.getenv("TG_API_ID") or os.getenv("API_ID") or "0").strip()
     tg_api_id = int(raw_api_id) if raw_api_id.isdigit() else 0
-    tg_api_hash = (os.getenv("TG_API_HASH") or "").strip()
+    tg_api_hash = (os.getenv("TG_API_HASH") or os.getenv("API_HASH") or "").strip()
     return {
         "bot_number": assigned["bot_number"],
         "bot_token": assigned["bot_token"],
