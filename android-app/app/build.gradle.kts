@@ -11,18 +11,21 @@ android {
         applicationId = "com.mylivetv.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
-
-        val rawApiId = (System.getenv("TG_API_ID") ?: project.findProperty("TG_API_ID")?.toString() ?: "").trim()
-        val tgApiId = rawApiId.toIntOrNull() ?: 0
-        val tgApiHash = (System.getenv("TG_API_HASH") ?: project.findProperty("TG_API_HASH")?.toString() ?: "").trim()
-        val tgBotToken = (System.getenv("TG_BOT_TOKEN") ?: project.findProperty("TG_BOT_TOKEN")?.toString() ?: "").trim()
+        versionCode = 4
+        versionName = "1.3"
 
         buildConfigField("String", "BACKEND_BASE_URL", "\"https://my-live-tv-zrbg.onrender.com\"")
-        buildConfigField("int", "TG_API_ID", tgApiId.toString())
-        buildConfigField("String", "TG_API_HASH", "\"$tgApiHash\"")
-        buildConfigField("String", "TG_BOT_TOKEN", "\"$tgBotToken\"")
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
     }
 
     buildFeatures {
