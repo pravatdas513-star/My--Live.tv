@@ -67,22 +67,13 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(uiBranch.rootView)
 
-        val hasApiKeys = BuildConfig.TG_API_ID != 0 && BuildConfig.TG_API_HASH.isNotBlank()
-        if (!hasApiKeys) {
-            uiBranch.setStatus("Missing GitHub Secrets: TG_API_ID / TG_API_HASH")
-            return
-        }
-
         lifecycleScope.launch {
-            val botToken = resolveAssignedBotToken()
-            if (botToken.isNullOrBlank()) {
-                return@launch
-            }
+            val assigned = resolveAssignedBot() ?: return@launch
             hasCreds = true
             tdlibBranch.start(
-                BuildConfig.TG_API_ID,
-                BuildConfig.TG_API_HASH,
-                botToken
+                assigned.tgApiId,
+                assigned.tgApiHash,
+                assigned.botToken
             ) { status ->
                 runOnUiThread { uiBranch.setStatus(status) }
             }
@@ -116,7 +107,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun resolveAssignedBotToken(): String? {
+    private suspend fun resolveAssignedBot(): com.mylivetv.app.branches.schedule.AssignedBot? {
         val prefs = getSharedPreferences("mylivetv_bot_prefs", Context.MODE_PRIVATE)
         var viewerId = prefs.getString("viewer_id", null)
         if (viewerId.isNullOrBlank()) {
@@ -124,28 +115,15 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putString("viewer_id", viewerId).apply()
         }
 
-        uiBranch.setStatus("Assigning bot slot...")
+        uiBranch.setStatus("Connecting securely...")
         val res = scheduleBranch.fetchAssignedBot(viewerId)
         if (res.isSuccess) {
             val assigned = res.getOrThrow()
-            prefs.edit().putString("assigned_bot_token", assigned.botToken).apply()
-            uiBranch.setStatus("Assigned Bot #${assigned.botNumber}")
-            return assigned.botToken
+            uiBranch.setStatus("Connected (Slot #${assigned.botNumber})")
+            return assigned
         }
 
-        val errMsg = res.exceptionOrNull()?.message ?: "Bot assign failed"
-        if (errMsg.contains("full", ignoreCase = true)) {
-            uiBranch.setStatus(errMsg)
-            return null
-        }
-
-        val cached = prefs.getString("assigned_bot_token", null)
-        if (!cached.isNullOrBlank()) {
-            return cached
-        }
-        if (BuildConfig.TG_BOT_TOKEN.isNotBlank()) {
-            return BuildConfig.TG_BOT_TOKEN
-        }
+        val errMsg = res.exceptionOrNull()?.message ?: "Connection failed"
         uiBranch.setStatus(errMsg)
         return null
     }
