@@ -6,3 +6,4 @@ python-dotenv==1.0.1
 pyrogram==2.0.106
 tgcrypto==1.2.5
 imageio-ffmpeg
+cryptography==43.0.3
