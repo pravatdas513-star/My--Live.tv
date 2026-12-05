@@ -164,6 +164,10 @@ HTML_PAGE = """<!DOCTYPE html>
     .ch-now{font-size:.94rem;font-weight:600;color:#f8fafc}
     .ch-next{font-size:.82rem;color:#94a3b8;margin-top:4px}
     .install-tip{display:none;background:#1e293b;border:1px solid #38bdf8;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:.85rem}
+    .sleep-screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(circle at center,#1e293b 0%,#020617 100%);color:#f8fafc;text-align:center;padding:24px;z-index:20}
+    .sleep-screen.active{display:flex}
+    .sleep-title{font-size:clamp(1.6rem,4vw,2.6rem);font-weight:800;letter-spacing:.02em}
+    .sleep-sub{font-size:.95rem;color:#94a3b8}
   </style>
 </head>
 <body>
@@ -193,6 +197,10 @@ HTML_PAGE = """<!DOCTYPE html>
               <button class="ov-btn" id="fsBtn">⛶ Fullscreen</button>
             </div>
           </div>
+        </div>
+        <div class="sleep-screen" id="sleepScreen">
+          <div class="sleep-title" id="sleepTitle">Go to sleep</div>
+          <div class="sleep-sub" id="sleepSub">Off Air - Broadcast resumes at 07:00 IST</div>
         </div>
       </div>
       <div class="now-bar">
@@ -476,6 +484,25 @@ HTML_PAGE = """<!DOCTYPE html>
       const key = `${cid}:${ch.message_id || 'none'}`;
       if (key === currentKey) return;
       currentKey = key;
+      const sleepEl = document.getElementById('sleepScreen');
+      const overlayEl = document.getElementById('videoOverlay');
+      const isOffline = Boolean(ch.is_offline || ch.status === 'offline');
+      if (isOffline) {
+        if (sleepEl) {
+          document.getElementById('sleepTitle').textContent = ch.offline_message || 'Go to sleep';
+          document.getElementById('sleepSub').textContent = `Off Air - Broadcast resumes at ${ch.resume_at || '07:00 IST'}`;
+          sleepEl.classList.add('active');
+        }
+        if (overlayEl) overlayEl.style.display = 'none';
+        needsSeek = false;
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
+        setNote(`Off Air - Broadcast resumes at ${ch.resume_at || '07:00 IST'}`);
+        return;
+      }
+      if (sleepEl) sleepEl.classList.remove('active');
+      if (overlayEl) overlayEl.style.display = '';
       if (!ch.message_id) {
         needsSeek = false;
         player.removeAttribute('src');
