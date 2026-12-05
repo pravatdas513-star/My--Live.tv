@@ -28,7 +28,7 @@ class ChannelUiBranch(
 
     private val header: TextView
     private val playerContainer: FrameLayout
-    private val controlsOverlay: LinearLayout
+    private lateinit var controlsOverlay: LinearLayout
     private val overlayTitleText: TextView
     private val audioBtn: TextView
     private val fullscreenBtn: TextView
