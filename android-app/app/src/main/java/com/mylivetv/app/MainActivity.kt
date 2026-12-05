@@ -31,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     private var currentChannel: LiveChannel? = null
     private var currentMsgId: Long? = null
     private var isFullscreen: Boolean = false
+    private var stoppedInBackground: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +94,24 @@ class MainActivity : AppCompatActivity() {
                 channels.firstOrNull()?.let { onChannelTapped(it, alreadyFresh = true) }
             } catch (e: Exception) {
                 uiBranch.setStatus("Schedule load failed: ${e.message ?: "offline"}")
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        playJob?.cancel()
+        playerBranch.stopPlayback()
+        stoppedInBackground = true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (stoppedInBackground) {
+            stoppedInBackground = false
+            val ch = currentChannel
+            if (hasCreds && ch != null) {
+                onChannelTapped(ch, alreadyFresh = false)
             }
         }
     }
