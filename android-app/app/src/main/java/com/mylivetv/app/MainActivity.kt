@@ -216,11 +216,13 @@ class MainActivity : AppCompatActivity() {
             var effectiveSeekSec = liveChannel.seekSeconds
             val candidates = buildList<Long> {
                 if (liveChannel.episodes.isNotEmpty()) {
-                    val startIdx = if (advanceFromMsgId != null && liveChannel.messageId == advanceFromMsgId) {
+                    val finishedIdx = if (advanceFromMsgId != null) liveChannel.episodes.indexOf(advanceFromMsgId) else -1
+                    val startIdx = if (finishedIdx >= 0) {
                         effectiveSeekSec = 0L
-                        val finishedIdx = liveChannel.episodes.indexOf(advanceFromMsgId)
-                        if (finishedIdx >= 0) (finishedIdx + 1) % liveChannel.episodes.size
-                        else (liveChannel.episodeIndex + 1) % liveChannel.episodes.size
+                        (finishedIdx + 1) % liveChannel.episodes.size
+                    } else if (advanceFromMsgId != null && liveChannel.messageId == advanceFromMsgId) {
+                        effectiveSeekSec = 0L
+                        (liveChannel.episodeIndex + 1) % liveChannel.episodes.size
                     } else {
                         liveChannel.episodeIndex.coerceIn(0, liveChannel.episodes.lastIndex)
                     }
