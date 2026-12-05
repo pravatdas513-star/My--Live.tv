@@ -47,21 +47,19 @@ SHOW_EPISODES: Dict[str, List[int]] = {
     "Pokémon": [4716, 4717, 4718, 4719, 4720, 4727, 4728, 4729, 4863, 4864, 4865, 4866, 4867, 4868, 4869, 4870, 4871, 4872, 4873, 4874, 4875, 4876, 4877, 4878, 4879, 4880, 4881, 4882, 4883, 4884, 4885, 4886, 4887, 4888, 4889, 4890, 4891, 4892, 4893, 4894, 4895, 4896, 4897, 4898, 4899, 4900, 4901, 4902, 4903, 4904, 4905, 4906, 4907, 4908, 4909, 4910, 4911, 4912, 4913, 4914, 4915, 4916, 4917, 4918, 4919, 4920, 4921, 4922, 4923, 4924, 4925, 4926, 4927, 4928, 4929, 4930, 4931, 4932, 4933, 4934, 4935, 4936, 4937, 4938, 4939, 4940, 4941, 4942, 4943, 4944, 4945, 4946, 4947, 4948, 4949, 4950, 4951, 4952, 4953, 4954, 4955, 4956, 4957, 4958, 4959, 4960, 4961, 4962, 4963, 4964, 4965, 4966, 4967, 4968, 4969, 4970, 4971, 4972, 4973, 4974, 4975, 4976, 4977, 4978, 4979, 4980, 4981, 4982, 4983, 4984, 4985, 4986, 4987, 4988, 4989, 4990, 4991, 4992, 4993, 4994, 4995, 4996, 4997, 4998, 4999, 5000, 5001, 5002, 5003, 5004, 5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5024, 5025, 5026, 5027, 5028, 5029, 5030, 5031, 5032, 5033, 5034, 5035, 5036, 5037, 5038, 5039, 5040, 5041, 5042, 5043, 5044, 5045, 5046, 5047, 5048, 5049, 5050, 5051, 5052, 5053, 5054, 5055, 5056, 5057, 5058, 5059, 5060, 5061, 5062, 5099, 5100, 5101, 5102, 5103, 5104, 5105, 5106, 5107, 5108, 5109, 5110, 5111, 5112, 5113, 5114, 5115, 5116, 5117, 5118, 5119, 5120, 5121, 5122, 5123, 5124, 5125, 5126, 5127, 5128, 5129, 5130, 5131, 5132, 5133, 5134, 5135, 5136, 5137, 5138, 5139, 5140, 5141, 5142, 5143, 5144, 5145, 5146, 5147, 5148, 5149, 5150, 5151, 5152, 5153, 5154, 5155, 5156, 5157, 5158, 5159, 5160, 5161, 5162, 5163, 5164, 5165, 5166, 5167, 5168, 5169, 5170, 5171, 5172, 5173, 5175, 5176, 5177, 5178, 5179, 5180, 5181, 5182, 5183, 5184, 5185, 5186, 5187, 5188, 5189, 5190, 5191, 5192, 5193, 5194, 5195, 5196, 5197, 5198, 5199, 5200, 5201, 5202, 5203, 5204, 5205, 5206, 5207, 5208, 5209, 5210, 5211, 5212, 5213, 5214, 5215, 5216, 5217, 5218, 5219, 5220, 5221, 5223, 5224, 5225, 5226, 5227, 5228, 5229, 5230, 5231, 5232, 5233, 5234, 5235, 5236, 5237, 5238, 5239, 5240, 5241, 5242, 5243, 5244, 5245, 5246, 5247, 5248, 5249, 5250, 5251, 5252, 5253, 5254, 5255, 5256, 5257, 5258, 5259, 5260, 5261, 5262, 5266],
 }
 
+BROADCAST_START_HOUR = 7  # 07:00 IST (00:00 - 07:00 IST is Off Air)
+
 CHANNELS: Dict[int, Dict[str, Any]] = {
     1: {
         "name": "Toon Classic",
-        "hours": "00:00 - 24:00 IST",
+        "hours": "07:00 - 24:00 IST",
         "vault_id": VAULT_ID,
         "ads": [],
         "slots": [
-            {"start": "00:00", "end": "00:30", "show": "Courage the Cowardly Dog", "vault_id": VAULT_ID},
-            {"start": "00:30", "end": "02:30", "show": "Scooby-Doo", "vault_id": VAULT_ID},
-            {"start": "02:30", "end": "04:00", "show": "Courage the Cowardly Dog", "vault_id": VAULT_ID},
-            {"start": "04:00", "end": "06:00", "show": "Tom and Jerry", "vault_id": VAULT_ID},
-            {"start": "06:00", "end": "07:30", "show": "Tom and Jerry", "vault_id": VAULT_ID},
-            {"start": "07:30", "end": "09:00", "show": "Zig & Sharko", "vault_id": VAULT_ID},
-            {"start": "09:00", "end": "11:00", "show": "Oggy and the Cockroaches", "vault_id": VAULT_ID},
-            {"start": "11:00", "end": "13:00", "show": "Scooby-Doo", "vault_id": VAULT_ID},
+            {"start": "07:00", "end": "08:30", "show": "Tom and Jerry", "vault_id": VAULT_ID},
+            {"start": "08:30", "end": "10:00", "show": "Zig & Sharko", "vault_id": VAULT_ID},
+            {"start": "10:00", "end": "11:30", "show": "Oggy and the Cockroaches", "vault_id": VAULT_ID},
+            {"start": "11:30", "end": "13:00", "show": "Scooby-Doo", "vault_id": VAULT_ID},
             {"start": "13:00", "end": "14:30", "show": "Tom and Jerry", "vault_id": VAULT_ID},
             {"start": "14:30", "end": "16:00", "show": "Oggy and the Cockroaches", "vault_id": VAULT_ID},
             {"start": "16:00", "end": "18:00", "show": "Ben 10", "vault_id": VAULT_ID},
@@ -74,48 +72,37 @@ CHANNELS: Dict[int, Dict[str, Any]] = {
     },
     2: {
         "name": "Toon Mix",
-        "hours": "00:00 - 24:00 IST",
+        "hours": "07:00 - 24:00 IST",
         "vault_id": VAULT_ID,
         "ads": [],
         "slots": [
-            {"start": "00:00", "end": "00:30", "show": "Monster Kid", "vault_id": VAULT_ID},
-            {"start": "00:30", "end": "02:30", "show": "Haddi Mera Buddy", "vault_id": VAULT_ID},
-            {"start": "02:30", "end": "04:00", "show": "Beyblade", "vault_id": VAULT_ID},
-            {"start": "04:00", "end": "06:00", "show": "Pink Panther", "vault_id": VAULT_ID},
-            {"start": "06:00", "end": "07:30", "show": "Pink Panther", "vault_id": VAULT_ID},
-            {"start": "07:30", "end": "09:00", "show": "Shaun the Sheep", "vault_id": VAULT_ID},
-            {"start": "09:00", "end": "11:00", "show": "Doraemon", "vault_id": VAULT_ID},
-            {"start": "11:00", "end": "13:00", "show": "Monster Kid", "vault_id": VAULT_ID},
+            {"start": "07:00", "end": "08:30", "show": "Pink Panther", "vault_id": VAULT_ID},
+            {"start": "08:30", "end": "10:00", "show": "Shaun the Sheep", "vault_id": VAULT_ID},
+            {"start": "10:00", "end": "11:30", "show": "Doraemon", "vault_id": VAULT_ID},
+            {"start": "11:30", "end": "13:00", "show": "Monster Kid", "vault_id": VAULT_ID},
             {"start": "13:00", "end": "14:30", "show": "Doraemon", "vault_id": VAULT_ID},
             {"start": "14:30", "end": "16:00", "show": "Haddi Mera Buddy", "vault_id": VAULT_ID},
             {"start": "16:00", "end": "18:00", "show": "Beyblade", "vault_id": VAULT_ID},
-            {"start": "18:00", "end": "19:00", "show": "Doraemon", "vault_id": VAULT_ID},
-            {"start": "19:00", "end": "20:00", "show": "Doraemon", "vault_id": VAULT_ID},
-            {"start": "20:00", "end": "21:00", "show": "Haddi Mera Buddy", "vault_id": VAULT_ID},
-            {"start": "21:00", "end": "21:30", "show": "Haddi Mera Buddy", "vault_id": VAULT_ID},
+            {"start": "18:00", "end": "20:00", "show": "Doraemon", "vault_id": VAULT_ID},
+            {"start": "20:00", "end": "21:30", "show": "Haddi Mera Buddy", "vault_id": VAULT_ID},
             {"start": "21:30", "end": "22:30", "show": "Shaun the Sheep", "vault_id": VAULT_ID},
             {"start": "22:30", "end": "24:00", "show": "Monster Kid", "vault_id": VAULT_ID},
         ],
     },
     3: {
         "name": "Anime Retro",
-        "hours": "00:00 - 24:00 IST",
+        "hours": "07:00 - 24:00 IST",
         "vault_id": VAULT_ID,
         "ads": [],
         "slots": [
-            {"start": "00:00", "end": "00:30", "show": "Luckyman", "vault_id": VAULT_ID},
-            {"start": "00:30", "end": "02:30", "show": "Pokémon", "vault_id": VAULT_ID},
-            {"start": "02:30", "end": "04:00", "show": "Shin-chan", "vault_id": VAULT_ID},
-            {"start": "04:00", "end": "06:00", "show": "Perman", "vault_id": VAULT_ID},
-            {"start": "06:00", "end": "07:30", "show": "Ninja Hattori", "vault_id": VAULT_ID},
-            {"start": "07:30", "end": "09:00", "show": "Perman", "vault_id": VAULT_ID},
-            {"start": "09:00", "end": "11:00", "show": "Kiteretsu", "vault_id": VAULT_ID},
-            {"start": "11:00", "end": "13:00", "show": "Luckyman", "vault_id": VAULT_ID},
+            {"start": "07:00", "end": "08:30", "show": "Ninja Hattori", "vault_id": VAULT_ID},
+            {"start": "08:30", "end": "10:00", "show": "Perman", "vault_id": VAULT_ID},
+            {"start": "10:00", "end": "11:30", "show": "Kiteretsu", "vault_id": VAULT_ID},
+            {"start": "11:30", "end": "13:00", "show": "Luckyman", "vault_id": VAULT_ID},
             {"start": "13:00", "end": "14:30", "show": "Shin-chan", "vault_id": VAULT_ID},
             {"start": "14:30", "end": "16:00", "show": "Ninja Hattori", "vault_id": VAULT_ID},
             {"start": "16:00", "end": "18:00", "show": "Pokémon", "vault_id": VAULT_ID},
-            {"start": "18:00", "end": "19:00", "show": "Shin-chan", "vault_id": VAULT_ID},
-            {"start": "19:00", "end": "20:00", "show": "Shin-chan", "vault_id": VAULT_ID},
+            {"start": "18:00", "end": "20:00", "show": "Shin-chan", "vault_id": VAULT_ID},
             {"start": "20:00", "end": "21:00", "show": "Perman", "vault_id": VAULT_ID},
             {"start": "21:00", "end": "22:30", "show": "Kiteretsu", "vault_id": VAULT_ID},
             {"start": "22:30", "end": "24:00", "show": "Luckyman", "vault_id": VAULT_ID},
@@ -176,20 +163,54 @@ SUNDAY_MOVIES: Dict[int, List[int]] = {
 }
 
 
+def _offline_state(channel_id: int, ch: Dict[str, Any], now: datetime) -> Dict[str, Any]:
+    now_sec = (now.hour * 60 + now.minute) * 60 + now.second
+    resume_sec = BROADCAST_START_HOUR * 3600
+    remaining = max(0, resume_sec - now_sec)
+    first_show = "Sunday Movie Marathon" if now.weekday() == 6 else ch["slots"][0]["show"]
+    return {
+        "channel_id": channel_id,
+        "channel_name": ch["name"],
+        "status": "offline",
+        "is_offline": True,
+        "offline_message": "Go to sleep",
+        "resume_at": f"{BROADCAST_START_HOUR:02d}:00 IST",
+        "seconds_until_resume": remaining,
+        "is_intermission": False,
+        "intermission_seconds": SHOW_INTERMISSION_SECONDS,
+        "intermission_remaining_seconds": 0,
+        "show": "Off Air — Go to Sleep",
+        "slot_start": "00:00",
+        "slot_end": f"{BROADCAST_START_HOUR:02d}:00",
+        "next_show": first_show,
+        "next_message_id": None,
+        "vault_id": ch["vault_id"],
+        "message_id": None,
+        "episodes": [],
+        "episode_index": 0,
+        "seek_seconds": 0,
+        "ads_enabled": False,
+        "ads_count": 0,
+        "ist_time": now.strftime("%H:%M:%S IST"),
+    }
+
+
 def _sunday_live_state(channel_id: int, ch: Dict[str, Any], now: datetime) -> Dict[str, Any]:
     pool = [i for i in SUNDAY_MOVIES.get(channel_id, []) if i not in DEAD_IDS]
     now_sec = (now.hour * 60 + now.minute) * 60 + now.second
-    slot_idx = now_sec // MOVIE_DURATION_SEC
-    seek_seconds = now_sec % MOVIE_DURATION_SEC
-    slot_start_hr = slot_idx * 2
-    slot_end_hr = slot_start_hr + 2
+    start_sec = BROADCAST_START_HOUR * 3600
+    elapsed_since_open = max(0, now_sec - start_sec)
+    slot_idx = elapsed_since_open // MOVIE_DURATION_SEC
+    seek_seconds = elapsed_since_open % MOVIE_DURATION_SEC
+    slot_start_hr = BROADCAST_START_HOUR + slot_idx * 2
+    slot_end_hr = min(24, slot_start_hr + 2)
     remaining_in_slot = max(0, (slot_end_hr * 3600) - now_sec)
 
     is_intermission = 0 < remaining_in_slot <= SHOW_INTERMISSION_SECONDS
     intermission_remaining = remaining_in_slot if is_intermission else 0
 
     sunday_index = max(0, (now.date() - EPOCH_IST.date()).days // 7)
-    g_idx = sunday_index * 12 + slot_idx
+    g_idx = sunday_index * 9 + slot_idx
     seed_key = f"sunday-ch-{channel_id}"
 
     if pool:
@@ -214,14 +235,15 @@ def _sunday_live_state(channel_id: int, ch: Dict[str, Any], now: datetime) -> Di
         "channel_id": channel_id,
         "channel_name": ch["name"],
         "status": "intermission" if is_intermission else "live",
+        "is_offline": False,
         "is_intermission": is_intermission,
         "intermission_seconds": SHOW_INTERMISSION_SECONDS,
         "intermission_remaining_seconds": intermission_remaining,
         "show": "Sunday Movie Marathon",
         "slot_start": f"{slot_start_hr:02d}:00",
         "slot_end": f"{slot_end_hr:02d}:00",
-        "next_show": "Sunday Movie Marathon",
-        "next_message_id": next_msg_id,
+        "next_show": "Off Air — Go to Sleep" if slot_end_hr >= 24 else "Sunday Movie Marathon",
+        "next_message_id": None if slot_end_hr >= 24 else next_msg_id,
         "vault_id": ch["vault_id"],
         "message_id": current_msg_id,
         "episodes": msg_ids,
@@ -241,6 +263,8 @@ def get_live_state(channel_id: int) -> Dict[str, Any]:
     current_min = now.hour * 60 + now.minute
 
     ch = CHANNELS[channel_id]
+    if now.hour < BROADCAST_START_HOUR:
+        return _offline_state(channel_id, ch, now)
     if now.weekday() == 6 and SUNDAY_MOVIES.get(channel_id):
         return _sunday_live_state(channel_id, ch, now)
     slots = ch["slots"]
