@@ -35,7 +35,8 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
             "--no-drop-late-frames",
             "--no-skip-frames",
             "--network-caching=1500",
-            "--avcodec-hw=any"
+            "--avcodec-hw=any",
+            "--audio-language=hin,hi,hindi,eng,en,english"
         )
     )
     private val mediaPlayer = MediaPlayer(libVlc).apply {
@@ -46,6 +47,8 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
 
     @Volatile
     private var pendingSeekMs: Long = 0L
+    @Volatile
+    private var autoAudioApplied: Boolean = false
     private var errorListener: ((String) -> Unit)? = null
     private var endReachedListener: (() -> Unit)? = null
 
@@ -71,6 +74,9 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
                             }
                         }
                     }
+                    if (!autoAudioApplied) {
+                        schedulePreferredAudioSelection(0)
+                    }
                 }
                 MediaPlayer.Event.EndReached -> {
                     mainHandler.post {
@@ -84,6 +90,30 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
                 }
             }
         }
+    }
+
+    private fun schedulePreferredAudioSelection(attempt: Int) {
+        val delayMs = if (attempt == 0) 250L else 600L
+        mainHandler.postDelayed({
+            if (autoAudioApplied || !mediaPlayer.isPlaying) return@postDelayed
+            val tracks = getAudioTracks()
+            if (tracks.isEmpty()) {
+                if (attempt < 4) schedulePreferredAudioSelection(attempt + 1)
+                return@postDelayed
+            }
+            autoAudioApplied = true
+            if (tracks.size <= 1) return@postDelayed
+
+            val hindiRegex = Regex("\\b(hindi|hin|hi)\\b", RegexOption.IGNORE_CASE)
+            val englishRegex = Regex("\\b(english|eng|en)\\b", RegexOption.IGNORE_CASE)
+
+            val preferred = tracks.firstOrNull { hindiRegex.containsMatchIn(it.name) }
+                ?: tracks.firstOrNull { englishRegex.containsMatchIn(it.name) }
+
+            if (preferred != null && !preferred.isSelected) {
+                mediaPlayer.setAudioTrack(preferred.id)
+            }
+        }, delayMs)
     }
 
     fun setErrorListener(onError: (String) -> Unit) {
@@ -110,11 +140,13 @@ class VlcPlayerBranch(context: Context, tdlibBranch: TdlibBranch) {
     }
 
     fun setAudioTrack(trackId: Int): Boolean {
+        autoAudioApplied = true
         return mediaPlayer.setAudioTrack(trackId)
     }
 
     fun stopPlayback() {
         pendingSeekMs = 0L
+        autoAudioApplied = false
         mainHandler.removeCallbacksAndMessages(null)
         proxy.resetActiveStream()
         mediaPlayer.stop()
