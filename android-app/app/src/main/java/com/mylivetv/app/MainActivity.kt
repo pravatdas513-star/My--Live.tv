@@ -5,6 +5,8 @@ import android.view.KeyEvent
 import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -43,7 +45,13 @@ class MainActivity : AppCompatActivity() {
         uiBranch = ChannelUiBranch(
             context = this,
             playerView = playerBranch.playerView,
-            onChannelClick = { channel -> onChannelTapped(channel) },
+            onChannelClick = { channel ->
+                if (isTvDevice() && currentChannel?.id == channel.id && !isFullscreen) {
+                    setFullscreenMode(true)
+                } else {
+                    onChannelTapped(channel)
+                }
+            },
             onAudioClick = { showAudioTrackDialog() },
             onFullscreenToggle = { enable -> setFullscreenMode(enable) }
         )
@@ -151,16 +159,26 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun isTvDevice(): Boolean {
+        val uiModeType = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        return uiModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
     private fun setFullscreenMode(enable: Boolean) {
         isFullscreen = enable
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (enable) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            if (!isTvDevice()) {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            if (!isTvDevice()) {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
         uiBranch.setFullscreen(enable)
@@ -284,6 +302,12 @@ class MainActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
                 uiBranch.triggerAudioClick()
                 return true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
+                if (!uiBranch.isControlsVisible()) {
+                    uiBranch.showControlsAndFocus()
+                    return true
+                }
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                 if (uiBranch.isFullscreenMode() && !uiBranch.isControlsVisible()) {
