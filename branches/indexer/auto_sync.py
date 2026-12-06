@@ -1,20 +1,16 @@
 """
 BRANCH: indexer
-Fully automated Vault sync (adds + deletes) with zero FloodWait.
-- Catches new episodes & Sunday movies uploaded/forwarded to Vault in real time via Bot API.
-- Periodically sweeps Vault via Pyrogram (100 IDs/batch, no_updates=True) to auto-detect
-  and purge any deleted files from SHOW_EPISODES and SUNDAY_MOVIES.
-- Persists episodes, movies, and dead_ids in one pinned vault_index.json inside Vault
-  so all changes survive Render restarts at $0 database cost.
+Fully automated Vault sync (adds + deletes + quality deduplication) with zero FloodWait.
 """
 import asyncio
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set, Tuple
 from fastapi import APIRouter
 
 from branches.config.settings import get_bot_tokens
@@ -25,10 +21,9 @@ router = APIRouter(prefix="/api/indexer", tags=["indexer"])
 VAULT_ID = clock.VAULT_ID
 INDEX_TAG = "#VAULT_INDEX"
 DEBOUNCE_SECONDS = 15.0
-SWEEP_INTERVAL_SECONDS = 1800  # Check for deleted files every 30 minutes
-INITIAL_SWEEP_DELAY = 60       # First delete-check 60s after boot
+SWEEP_INTERVAL_SECONDS = 1800
+INITIAL_SWEEP_DELAY = 60
 
-# Keyword patterns (lowercase) -> exact show name in clock.SHOW_EPISODES
 SHOW_KEYWORDS: Dict[str, List[str]] = {
     "Ben 10": ["ben 10", "ben10"],
     "Oggy and the Cockroaches": ["oggy"],
@@ -50,37 +45,39 @@ SHOW_KEYWORDS: Dict[str, List[str]] = {
     "Pokémon": ["pokemon", "pokémon"],
 }
 
-# Maps show name -> Sunday movie channel pool (1=Toon Classic, 2=Toon Mix, 3=Anime Retro)
 SHOW_TO_MOVIE_CHANNEL: Dict[str, int] = {
-    "Ben 10": 1,
-    "Oggy and the Cockroaches": 1,
-    "Tom and Jerry": 1,
-    "Scooby-Doo": 1,
-    "Zig & Sharko": 1,
-    "Courage the Cowardly Dog": 1,
-    "Doraemon": 2,
-    "Shaun the Sheep": 2,
-    "Pink Panther": 2,
-    "Haddi Mera Buddy": 2,
-    "Monster Kid": 2,
-    "Beyblade": 2,
-    "Shin-chan": 3,
-    "Perman": 3,
-    "Ninja Hattori": 3,
-    "Luckyman": 3,
-    "Kiteretsu": 3,
-    "Pokémon": 3,
+    "Ben 10": 1, "Oggy and the Cockroaches": 1, "Tom and Jerry": 1,
+    "Scooby-Doo": 1, "Zig & Sharko": 1, "Courage the Cowardly Dog": 1,
+    "Doraemon": 2, "Shaun the Sheep": 2, "Pink Panther": 2,
+    "Haddi Mera Buddy": 2, "Monster Kid": 2, "Beyblade": 2,
+    "Shin-chan": 3, "Perman": 3, "Ninja Hattori": 3,
+    "Luckyman": 3, "Kiteretsu": 3, "Pokémon": 3,
 }
+
+_QUALITY_RE = re.compile(r"\b(2160p|4k|1080p|720p|480p|360p|240p)\b", re.IGNORECASE)
+_NOISE_RE = re.compile(
+    r"\b(2160p|4k|1080p|720p|480p|360p|240p|hd|fhd|uhd|sd|hq|lq|"
+    r"x264|x265|h\.?264|h\.?265|hevc|av1|10bit|8bit|web-?dl|web-?rip|"
+    r"bluray|blu-?ray|bdrip|hdrip|dvdrip|brrip|camrip|hdcam|"
+    r"hindi|english|eng|japanese|jap|tamil|telugu|bengali|dual\s*audio|multi\s*audio|"
+    r"esub|esubs|msub|msubs|subbed|dubbed|uncut|remastered|aac|ac3|dd5\.?1)\b",
+    re.IGNORECASE,
+)
+_EXT_RE = re.compile(r"\.(mkv|mp4|avi|mov|webm|m4v|flv|ts)$", re.IGNORECASE)
 
 _indexer_task: Optional[asyncio.Task] = None
 _sweep_task: Optional[asyncio.Task] = None
 _save_lock = asyncio.Lock()
+
+_duplicate_ids: Set[int] = set()
+_title_registry: Dict[str, Dict[str, Tuple[int, int]]] = {}
 
 _state = {
     "running": False,
     "loaded_from_pin": False,
     "added_this_session": 0,
     "removed_this_session": 0,
+    "deduped_this_session": 0,
     "last_added": None,
     "last_removed": None,
     "last_sweep_at": None,
@@ -102,58 +99,62 @@ def _is_movie(text: str) -> bool:
     return any(k in low for k in ("movie", "film", "the movie"))
 
 
+def _quality_score(text: str) -> int:
+    m = _QUALITY_RE.search(text or "")
+    if not m:
+        return 500
+    return {"2160p": 2160, "4k": 2160, "1080p": 1080, "720p": 720, "480p": 480, "360p": 360, "240p": 240}.get(m.group(1).lower(), 500)
+
+
+def _normalize_title(text: str, fallback_id: int) -> str:
+    s = _EXT_RE.sub("", (text or "").strip().lower())
+    s = re.sub(r"@[a-z0-9_]+", " ", s)
+    s = _NOISE_RE.sub(" ", s)
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return f"__id_{fallback_id}" if len(s) < 4 else s
+
+
 def _tg_call_sync(token: str, method: str, params: Optional[dict] = None, timeout: int = 35) -> dict:
     url = f"https://api.telegram.org/bot{token}/{method}"
     data = urllib.parse.urlencode(params or {}).encode("utf-8") if params else None
-    req = urllib.request.Request(url, data=data)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
 def _tg_upload_index_sync(token: str, payload: dict) -> dict:
-    boundary = "----OldTVsVaultIndexBoundary"
-    json_bytes = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-
-    parts = [
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{VAULT_ID}\r\n".encode(),
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n{INDEX_TAG}\r\n".encode(),
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"disable_notification\"\r\n\r\ntrue\r\n".encode(),
-        (
-            f"--{boundary}\r\n"
-            f"Content-Disposition: form-data; name=\"document\"; filename=\"vault_index.json\"\r\n"
-            f"Content-Type: application/json\r\n\r\n"
-        ).encode() + json_bytes + b"\r\n",
-        f"--{boundary}--\r\n".encode(),
-    ]
-    body = b"".join(parts)
-    url = f"https://api.telegram.org/bot{token}/sendDocument"
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-    )
+    b = "----OldTVsVaultIndexBoundary"
+    jb = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    body = b"".join([
+        f"--{b}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{VAULT_ID}\r\n".encode(),
+        f"--{b}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n{INDEX_TAG}\r\n".encode(),
+        f"--{b}\r\nContent-Disposition: form-data; name=\"disable_notification\"\r\n\r\ntrue\r\n".encode(),
+        f"--{b}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"vault_index.json\"\r\nContent-Type: application/json\r\n\r\n".encode() + jb + b"\r\n",
+        f"--{b}--\r\n".encode(),
+    ])
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendDocument", data=body, headers={"Content-Type": f"multipart/form-data; boundary={b}"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
 def _tg_download_file_sync(token: str, file_id: str) -> Optional[dict]:
     info = _tg_call_sync(token, "getFile", {"file_id": file_id}, timeout=20)
-    file_path = (info.get("result") or {}).get("file_path")
-    if not file_path:
+    fp = (info.get("result") or {}).get("file_path")
+    if not fp:
         return None
-    url = f"https://api.telegram.org/file/bot{token}/{file_path}"
-    with urllib.request.urlopen(url, timeout=20) as resp:
+    with urllib.request.urlopen(f"https://api.telegram.org/file/bot{token}/{fp}", timeout=20) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _purge_dead_ids() -> int:
+def _purge_excluded_ids() -> int:
+    excluded = clock.DEAD_IDS | _duplicate_ids
     removed = 0
-    for show_name, ids in clock.SHOW_EPISODES.items():
-        cleaned = [i for i in ids if i not in clock.DEAD_IDS]
+    for show, ids in clock.SHOW_EPISODES.items():
+        cleaned = [i for i in ids if i not in excluded]
         removed += len(ids) - len(cleaned)
-        clock.SHOW_EPISODES[show_name] = cleaned
+        clock.SHOW_EPISODES[show] = cleaned
     for ch_id, ids in clock.SUNDAY_MOVIES.items():
-        cleaned = [i for i in ids if i not in clock.DEAD_IDS]
+        cleaned = [i for i in ids if i not in excluded]
         removed += len(ids) - len(cleaned)
         clock.SUNDAY_MOVIES[ch_id] = cleaned
     return removed
@@ -161,32 +162,30 @@ def _purge_dead_ids() -> int:
 
 def _merge_index(saved_data: dict) -> int:
     added = 0
-
-    # Support both new v2 format ({episodes, movies, dead_ids}) and old flat format ({show: [ids]})
     if "episodes" in saved_data and isinstance(saved_data["episodes"], dict):
         ep_map = saved_data.get("episodes") or {}
         movie_map = saved_data.get("movies") or {}
         dead_list = saved_data.get("dead_ids") or []
+        dup_list = saved_data.get("duplicate_ids") or []
     else:
-        ep_map = saved_data
-        movie_map = {}
-        dead_list = []
+        ep_map, movie_map, dead_list, dup_list = saved_data, {}, [], []
 
     for d_id in dead_list:
         if isinstance(d_id, int):
             clock.DEAD_IDS.add(d_id)
+    for dup_id in dup_list:
+        if isinstance(dup_id, int):
+            _duplicate_ids.add(dup_id)
 
-    for show_name, ids in ep_map.items():
-        if show_name not in clock.SHOW_EPISODES or not isinstance(ids, list):
+    excluded = clock.DEAD_IDS | _duplicate_ids
+    for show, ids in ep_map.items():
+        if show not in clock.SHOW_EPISODES or not isinstance(ids, list):
             continue
-        existing = set(clock.SHOW_EPISODES[show_name])
-        new_ids = [
-            int(i) for i in ids
-            if isinstance(i, int) and i not in existing and i not in clock.DEAD_IDS
-        ]
+        existing = set(clock.SHOW_EPISODES[show])
+        new_ids = [int(i) for i in ids if isinstance(i, int) and i not in existing and i not in excluded]
         if new_ids:
-            clock.SHOW_EPISODES[show_name].extend(new_ids)
-            clock.SHOW_EPISODES[show_name].sort()
+            clock.SHOW_EPISODES[show].extend(new_ids)
+            clock.SHOW_EPISODES[show].sort()
             added += len(new_ids)
 
     for ch_key, ids in movie_map.items():
@@ -197,16 +196,13 @@ def _merge_index(saved_data: dict) -> int:
         if ch_id not in clock.SUNDAY_MOVIES or not isinstance(ids, list):
             continue
         existing = set(clock.SUNDAY_MOVIES[ch_id])
-        new_ids = [
-            int(i) for i in ids
-            if isinstance(i, int) and i not in existing and i not in clock.DEAD_IDS
-        ]
+        new_ids = [int(i) for i in ids if isinstance(i, int) and i not in existing and i not in excluded]
         if new_ids:
             clock.SUNDAY_MOVIES[ch_id].extend(new_ids)
             clock.SUNDAY_MOVIES[ch_id].sort()
             added += len(new_ids)
 
-    _purge_dead_ids()
+    _purge_excluded_ids()
     return added
 
 
@@ -228,58 +224,75 @@ async def _load_pinned_index(token: str) -> None:
 async def _save_pinned_index(token: str) -> None:
     async with _save_lock:
         try:
+            excluded = clock.DEAD_IDS | _duplicate_ids
             payload = {
-                "episodes": {
-                    show: [i for i in ids if i not in clock.DEAD_IDS]
-                    for show, ids in clock.SHOW_EPISODES.items()
-                },
-                "movies": {
-                    str(ch_id): [i for i in ids if i not in clock.DEAD_IDS]
-                    for ch_id, ids in clock.SUNDAY_MOVIES.items()
-                },
+                "episodes": {show: [i for i in ids if i not in excluded] for show, ids in clock.SHOW_EPISODES.items()},
+                "movies": {str(ch): [i for i in ids if i not in excluded] for ch, ids in clock.SUNDAY_MOVIES.items()},
                 "dead_ids": sorted(clock.DEAD_IDS),
+                "duplicate_ids": sorted(_duplicate_ids),
             }
             sent = await asyncio.to_thread(_tg_upload_index_sync, token, payload)
             msg_id = (sent.get("result") or {}).get("message_id")
             if msg_id:
-                await asyncio.to_thread(
-                    _tg_call_sync,
-                    token,
-                    "pinChatMessage",
-                    {"chat_id": VAULT_ID, "message_id": msg_id, "disable_notification": "true"},
-                    20,
-                )
+                await asyncio.to_thread(_tg_call_sync, token, "pinChatMessage", {"chat_id": VAULT_ID, "message_id": msg_id, "disable_notification": "true"}, 20)
                 _state["last_saved_at"] = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
         except urllib.error.HTTPError as he:
             if he.code == 429:
-                try:
-                    err_body = json.loads(he.read().decode("utf-8"))
-                    wait = int((err_body.get("parameters") or {}).get("retry_after", 30))
-                    await asyncio.sleep(wait + 2)
-                except Exception:
-                    await asyncio.sleep(30)
+                await asyncio.sleep(30)
             _state["last_error"] = f"save_pin_http_{he.code}"
         except Exception as e:
             _state["last_error"] = f"save_pin: {e}"
 
 
-async def _run_delete_sweep(token: str) -> int:
+def _register_or_dedupe(bucket: str, msg_id: int, match_text: str, target_list: List[int]) -> bool:
+    norm = _normalize_title(match_text, msg_id)
+    score = _quality_score(match_text)
+    reg = _title_registry.setdefault(bucket, {})
+    if norm in reg:
+        old_id, old_score = reg[norm]
+        if old_id == msg_id:
+            return False
+        if score > old_score:
+            _duplicate_ids.add(old_id)
+            if old_id in target_list:
+                target_list.remove(old_id)
+            if msg_id not in target_list:
+                target_list.append(msg_id)
+                target_list.sort()
+            reg[norm] = (msg_id, score)
+            _state["deduped_this_session"] += 1
+            return True
+        _duplicate_ids.add(msg_id)
+        _state["deduped_this_session"] += 1
+        return False
+
+    reg[norm] = (msg_id, score)
+    if msg_id not in target_list:
+        target_list.append(msg_id)
+        target_list.sort()
+        return True
+    return False
+
+
+async def _run_sweep(token: str) -> None:
     api_id_raw = os.getenv("TG_API_ID") or os.getenv("API_ID") or ""
     api_hash = (os.getenv("TG_API_HASH") or os.getenv("API_HASH") or "").strip()
     if not api_id_raw.isdigit() or not api_hash:
         _state["last_error"] = "sweep_skipped: TG_API_ID/TG_API_HASH not set"
-        return 0
+        return
 
     all_ids = sorted(
         {i for ids in clock.SHOW_EPISODES.values() for i in ids}
         | {i for ids in clock.SUNDAY_MOVIES.values() for i in ids}
     )
     if not all_ids:
-        return 0
+        return
 
     from pyrogram import Client
 
     newly_dead: List[int] = []
+    meta_map: Dict[int, str] = {}
+
     client = Client(
         name="oldtvs_auto_sync_sweep",
         api_id=int(api_id_raw),
@@ -290,15 +303,17 @@ async def _run_delete_sweep(token: str) -> int:
     )
     try:
         await client.start()
-        batch_size = 100
-        for idx in range(0, len(all_ids), batch_size):
-            batch = all_ids[idx:idx + batch_size]
+        for idx in range(0, len(all_ids), 100):
+            batch = all_ids[idx:idx + 100]
             msgs = await client.get_messages(VAULT_ID, batch)
             if not isinstance(msgs, list):
                 msgs = [msgs]
             for expected_id, msg in zip(batch, msgs):
                 if msg is None or getattr(msg, "empty", False) or not (msg.video or msg.document):
                     newly_dead.append(expected_id)
+                else:
+                    fname = (msg.video.file_name if msg.video else None) or (msg.document.file_name if msg.document else None) or ""
+                    meta_map[expected_id] = f"{msg.caption or ''} {fname}"
             await asyncio.sleep(0.5)
     finally:
         try:
@@ -307,16 +322,49 @@ async def _run_delete_sweep(token: str) -> int:
             pass
 
     _state["last_sweep_at"] = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+    changed = False
 
     if newly_dead:
         for d_id in newly_dead:
             clock.DEAD_IDS.add(d_id)
-        _purge_dead_ids()
         _state["removed_this_session"] += len(newly_dead)
         _state["last_removed"] = newly_dead[:10]
-        await _save_pinned_index(token)
+        changed = True
 
-    return len(newly_dead)
+    # Deduplicate episodes & Sunday movies by normalized title (keep highest quality)
+    def dedupe_bucket(bucket: str, ids: List[int]) -> List[int]:
+        nonlocal changed
+        best: Dict[str, Tuple[int, int]] = {}
+        for mid in ids:
+            if mid in clock.DEAD_IDS:
+                continue
+            txt = meta_map.get(mid, "")
+            norm = _normalize_title(txt, mid)
+            score = _quality_score(txt)
+            if norm not in best:
+                best[norm] = (mid, score)
+            else:
+                prev_id, prev_score = best[norm]
+                if score > prev_score:
+                    _duplicate_ids.add(prev_id)
+                    best[norm] = (mid, score)
+                    _state["deduped_this_session"] += 1
+                    changed = True
+                else:
+                    _duplicate_ids.add(mid)
+                    _state["deduped_this_session"] += 1
+                    changed = True
+        _title_registry[bucket] = best
+        return sorted(v[0] for v in best.values())
+
+    for show, ids in list(clock.SHOW_EPISODES.items()):
+        clock.SHOW_EPISODES[show] = dedupe_bucket(f"ep:{show}", ids)
+    for ch_id, ids in list(clock.SUNDAY_MOVIES.items()):
+        clock.SUNDAY_MOVIES[ch_id] = dedupe_bucket(f"mv:{ch_id}", ids)
+
+    if changed:
+        _purge_excluded_ids()
+        await _save_pinned_index(token)
 
 
 async def _sweep_loop() -> None:
@@ -327,7 +375,7 @@ async def _sweep_loop() -> None:
     await asyncio.sleep(INITIAL_SWEEP_DELAY)
     while True:
         try:
-            await _run_delete_sweep(token)
+            await _run_sweep(token)
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -343,7 +391,6 @@ async def _poll_loop() -> None:
 
     token = tokens[-1]
     _state["running"] = True
-
     await _load_pinned_index(token)
 
     offset = 0
@@ -352,30 +399,20 @@ async def _poll_loop() -> None:
 
     while True:
         try:
-            params = {
-                "timeout": 25,
-                "allowed_updates": json.dumps(["channel_post"]),
-            }
+            params = {"timeout": 25, "allowed_updates": json.dumps(["channel_post"])}
             if offset:
                 params["offset"] = offset
-
             res = await asyncio.to_thread(_tg_call_sync, token, "getUpdates", params, 35)
-            updates = res.get("result") or []
-
-            for upd in updates:
+            for upd in res.get("result") or []:
                 offset = max(offset, upd["update_id"] + 1)
                 post = upd.get("channel_post") or {}
-                chat = post.get("chat") or {}
-                if chat.get("id") != VAULT_ID:
+                if (post.get("chat") or {}).get("id") != VAULT_ID:
                     continue
-
                 caption = post.get("caption") or ""
                 if INDEX_TAG in caption:
                     continue
-
                 doc = post.get("document") or {}
-                has_vid = bool(post.get("video") or (doc.get("mime_type") or "").startswith("video/"))
-                if not has_vid:
+                if not (post.get("video") or (doc.get("mime_type") or "").startswith("video/")):
                     continue
 
                 match_text = f"{caption} {doc.get('file_name', '')}"
@@ -386,34 +423,27 @@ async def _poll_loop() -> None:
 
                 if _is_movie(match_text):
                     ch_id = SHOW_TO_MOVIE_CHANNEL.get(show_name, 2) if show_name else 2
-                    if msg_id not in clock.SUNDAY_MOVIES[ch_id]:
-                        clock.SUNDAY_MOVIES[ch_id].append(msg_id)
-                        clock.SUNDAY_MOVIES[ch_id].sort()
+                    if _register_or_dedupe(f"mv:{ch_id}", msg_id, match_text, clock.SUNDAY_MOVIES[ch_id]):
                         dirty = True
                         last_change_ts = time.monotonic()
                         _state["added_this_session"] += 1
                         _state["last_added"] = {"movie_channel": ch_id, "message_id": msg_id}
-                elif show_name and msg_id not in clock.SHOW_EPISODES[show_name]:
-                    clock.SHOW_EPISODES[show_name].append(msg_id)
-                    clock.SHOW_EPISODES[show_name].sort()
-                    dirty = True
-                    last_change_ts = time.monotonic()
-                    _state["added_this_session"] += 1
-                    _state["last_added"] = {"show": show_name, "message_id": msg_id}
+                elif show_name:
+                    if _register_or_dedupe(f"ep:{show_name}", msg_id, match_text, clock.SHOW_EPISODES[show_name]):
+                        dirty = True
+                        last_change_ts = time.monotonic()
+                        _state["added_this_session"] += 1
+                        _state["last_added"] = {"show": show_name, "message_id": msg_id}
 
             if dirty and (time.monotonic() - last_change_ts) >= DEBOUNCE_SECONDS:
                 dirty = False
                 await _save_pinned_index(token)
-
         except asyncio.CancelledError:
             _state["running"] = False
             raise
         except urllib.error.HTTPError as he:
-            if he.code == 429:
-                await asyncio.sleep(30)
-            else:
-                _state["last_error"] = f"poll_http_{he.code}"
-                await asyncio.sleep(10)
+            await asyncio.sleep(30 if he.code == 429 else 10)
+            _state["last_error"] = f"poll_http_{he.code}"
         except Exception as e:
             _state["last_error"] = f"poll: {e}"
             await asyncio.sleep(10)
@@ -445,6 +475,7 @@ async def indexer_status():
     return {
         **_state,
         "dead_count": len(clock.DEAD_IDS),
+        "duplicate_count": len(_duplicate_ids),
         "episode_counts": {show: len(ids) for show, ids in clock.SHOW_EPISODES.items()},
         "movie_counts": {str(ch): len(ids) for ch, ids in clock.SUNDAY_MOVIES.items()},
     }
