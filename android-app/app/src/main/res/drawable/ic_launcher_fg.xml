@@ -4,22 +4,77 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- TV Screen Frame -->
+    <!-- Left Antenna -->
     <path
-        android:fillColor="#0B1120"
-        android:strokeColor="#38BDF8"
-        android:strokeWidth="4"
-        android:pathData="M26,32 L82,32 C85.3,32 88,34.7 88,38 L88,70 C88,73.3 85.3,76 82,76 L26,76 C22.7,76 20,73.3 20,70 L20,38 C20,34.7 22.7,32 26,32 Z" />
-    <!-- TV Stand -->
+        android:strokeColor="#2B211C"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M51,38 L35,23" />
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M42,80 L66,80 L69,84 L39,84 Z" />
-    <!-- Play Triangle -->
+        android:fillColor="#2B211C"
+        android:pathData="M35,23 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+    <!-- Right Antenna -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M46,44 L67,54 L46,64 Z" />
-    <!-- Red LIVE Dot -->
+        android:strokeColor="#2B211C"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M57,38 L73,23" />
     <path
-        android:fillColor="#EF4444"
-        android:pathData="M78,40 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+        android:fillColor="#2B211C"
+        android:pathData="M73,23 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+    <!-- Antenna Base Dome -->
+    <path
+        android:fillColor="#2B211C"
+        android:pathData="M48,40 A6,6 0 0,1 60,40 Z" />
+    <!-- TV Feet & Bottom Stand -->
+    <path
+        android:fillColor="#2B211C"
+        android:pathData="M29,76 L79,76 L79,80 L29,80 Z" />
+    <path
+        android:fillColor="#2B211C"
+        android:pathData="M34,80 L38,80 L36.5,85 L35,85 Z" />
+    <path
+        android:fillColor="#2B211C"
+        android:pathData="M70,80 L74,80 L73,85 L71.5,85 Z" />
+    <!-- Red TV Body -->
+    <path
+        android:fillColor="#E24A33"
+        android:strokeColor="#2B211C"
+        android:strokeWidth="2.8"
+        android:pathData="M29,40 L79,40 C82.5,40 85,42.5 85,46 L85,71 C85,74.5 82.5,77 79,77 L29,77 C25.5,77 23,74.5 23,71 L23,46 C23,42.5 25.5,40 29,40 Z" />
+    <!-- Mint CRT Screen -->
+    <path
+        android:fillColor="#88C9B3"
+        android:strokeColor="#2B211C"
+        android:strokeWidth="2.4"
+        android:pathData="M33,45 C44,43.5 55,43.5 65,45 C68,45.5 69.5,47.5 69.5,50.5 L69.5,64.5 C69.5,67.5 68,69.5 65,70 C55,71.5 44,71.5 33,70 C30,69.5 28.5,67.5 28.5,64.5 L28.5,50.5 C28.5,47.5 30,45.5 33,45 Z" />
+    <!-- Top Dial -->
+    <path
+        android:fillColor="#D9D9D9"
+        android:strokeColor="#2B211C"
+        android:strokeWidth="1.6"
+        android:pathData="M76.5,50 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+    <path
+        android:fillColor="#2B211C"
+        android:pathData="M76.5,46.8 A3.2,3.2 0 0,0 73.8,51.6 L76.5,50 Z" />
+    <!-- Bottom Dial -->
+    <path
+        android:fillColor="#D9D9D9"
+        android:strokeColor="#2B211C"
+        android:strokeWidth="1.6"
+        android:pathData="M76.5,59 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+    <path
+        android:fillColor="#2B211C"
+        android:pathData="M76.5,55.8 A3.2,3.2 0 0,0 73.8,60.6 L76.5,59 Z" />
+    <!-- Speaker Grille Lines -->
+    <path
+        android:strokeColor="#2B211C"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:pathData="M73,65 L80,65 M73,68 L80,68 M73,71 L80,71" />
+    <!-- Bottom Trim Line -->
+    <path
+        android:strokeColor="#2B211C"
+        android:strokeWidth="1.2"
+        android:pathData="M28,74 L80,74" />
 </vector>
