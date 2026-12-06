@@ -54,7 +54,7 @@ class ChannelUiBranch(
 
     val rootView: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Color.parseColor("#0B1120"))
+        setBackgroundColor(Color.parseColor("#1A1412"))
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -67,10 +67,10 @@ class ChannelUiBranch(
         portraitPlayerHeight = (portraitWidth * 9) / 16
 
         header = TextView(context).apply {
-            text = "MyLiveTV"
+            text = "OldTVs"
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor("#E8C547"))
             setPadding(dp(16), dp(14), dp(16), dp(10))
         }
         rootView.addView(header)
@@ -131,7 +131,7 @@ class ChannelUiBranch(
             setPadding(dp(12), dp(6), dp(12), dp(6))
             isFocusable = true
             isClickable = true
-            background = makeButtonBg("#B3FF8800", false)
+            background = makeButtonBg("#E24A33", false)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -139,7 +139,7 @@ class ChannelUiBranch(
                 marginEnd = dp(10)
             }
             setOnFocusChangeListener { _, hasFocus ->
-                background = makeButtonBg("#B3FF8800", hasFocus)
+                background = makeButtonBg("#E24A33", hasFocus)
                 if (hasFocus) {
                     controlsOverlay.visibility = View.VISIBLE
                     scheduleHideControls()
@@ -182,7 +182,7 @@ class ChannelUiBranch(
         sleepOverlay = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#020617"))
+            setBackgroundColor(Color.parseColor("#140F0D"))
             setPadding(dp(20), dp(16), dp(20), dp(16))
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
@@ -194,13 +194,13 @@ class ChannelUiBranch(
             text = "Go to sleep"
             textSize = 24f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextColor(Color.parseColor("#FFF8E7"))
             gravity = Gravity.CENTER
         }
         sleepSubText = TextView(context).apply {
             text = "Off Air - Broadcast resumes at 07:00 IST"
             textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#D6C7B2"))
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, 0)
         }
@@ -224,13 +224,13 @@ class ChannelUiBranch(
         nextText = TextView(context).apply {
             text = "Next: --"
             textSize = 14f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#D6C7B2"))
             setPadding(0, dp(2), 0, dp(4))
         }
         statusText = TextView(context).apply {
             text = "Starting..."
             textSize = 12f
-            setTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.parseColor("#A89582"))
         }
 
         infoBox.addView(nowText)
@@ -355,7 +355,7 @@ class ChannelUiBranch(
                 text = "CH ${ch.id} • ${ch.name}"
                 textSize = 15f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#38BDF8"))
+                setTextColor(Color.parseColor("#E8C547"))
             }
             val show = TextView(context).apply {
                 text = "Now: ${ch.show}"
@@ -367,7 +367,7 @@ class ChannelUiBranch(
             val next = TextView(context).apply {
                 text = "Next: ${ch.nextShow}"
                 textSize = 13f
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor("#D6C7B2"))
                 setPadding(0, dp(2), 0, 0)
             }
 
@@ -391,13 +391,13 @@ class ChannelUiBranch(
     private fun makeCardBg(selected: Boolean, focused: Boolean): GradientDrawable {
         return GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
-            setColor(if (selected) Color.parseColor("#172554") else Color.parseColor("#111827"))
+            setColor(if (selected) Color.parseColor("#3B1E18") else Color.parseColor("#261D19"))
             setStroke(
                 if (focused) dp(3) else dp(1),
                 when {
-                    focused -> Color.WHITE
-                    selected -> Color.parseColor("#38BDF8")
-                    else -> Color.parseColor("#1E293B")
+                    focused -> Color.parseColor("#E8C547")
+                    selected -> Color.parseColor("#E24A33")
+                    else -> Color.parseColor("#4A3830")
                 }
             )
         }
